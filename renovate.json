@@ -23,24 +23,6 @@
       "description": "Major updates open only after a Dependency Dashboard approval",
       "matchUpdateTypes": ["major"],
       "dependencyDashboardApproval": true
-    },
-    {
-      "description": "Group non-major docker updates",
-      "matchManagers": ["dockerfile", "docker-compose"],
-      "matchUpdateTypes": ["minor", "patch", "digest", "pin"],
-      "groupName": "docker non-major"
-    },
-    {
-      "description": "Group non-major github-actions updates",
-      "matchManagers": ["github-actions"],
-      "matchUpdateTypes": ["minor", "patch", "digest", "pin"],
-      "groupName": "github-actions non-major"
-    },
-    {
-      "description": "Group non-major pip updates",
-      "matchManagers": ["pip_requirements", "pip_setup", "pep621"],
-      "matchUpdateTypes": ["minor", "patch", "digest", "pin"],
-      "groupName": "pip non-major"
     }
   ]
 }
