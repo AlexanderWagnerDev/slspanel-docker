@@ -123,3 +123,84 @@ msgstr "Error loading stats"
 
 msgid "Stats not available"
 msgstr "Stats not available"
+
+msgid "Statistics"
+msgstr "Statistics"
+
+msgid "The stats key is shown only once. Create a new one to get a full stats URL; the old key stops working."
+msgstr "The stats key is shown only once. Create a new one to get a full stats URL; the old key stops working."
+
+msgid "New Stats Key"
+msgstr "New Stats Key"
+
+msgid "Live"
+msgstr "Live"
+
+msgid "Offline"
+msgstr "Offline"
+
+msgid "SRTLA links"
+msgstr "SRTLA links"
+
+msgid "Stats Key"
+msgstr "Stats Key"
+
+msgid "Stream created"
+msgstr "Stream created"
+
+msgid "Copy the stats URLs now. The stats key is shown only once; the panel cannot show it again."
+msgstr "Copy the stats URLs now. The stats key is shown only once; the panel cannot show it again."
+
+msgid "Stats URL (SLS / NOALBS SrtLiveServer)"
+msgstr "Stats URL (SLS / NOALBS SrtLiveServer)"
+
+msgid "Stats URL (OpenIRL / NOALBS OpenIRL)"
+msgstr "Stats URL (OpenIRL / NOALBS OpenIRL)"
+
+msgid "Back to streams"
+msgstr "Back to streams"
+
+msgid "Publisher and player key must differ"
+msgstr "Publisher and player key must differ"
+
+msgid "Publisher key already exists"
+msgstr "Publisher key already exists"
+
+msgid "Invalid stream"
+msgstr "Invalid stream"
+
+msgid "The SLS API key needs the admin permission to delete a stream."
+msgstr "The SLS API key needs the admin permission to delete a stream."
+
+msgid "Failed to create a new stats key."
+msgstr "Failed to create a new stats key."
+
+msgid "API error"
+msgstr "API error"
+
+msgid "Failed to delete player."
+msgstr "Failed to delete player."
+
+msgid "Failed to delete stream."
+msgstr "Failed to delete stream."
+
+msgid "Invalid credentials"
+msgstr "Invalid credentials"
+
+msgid "Invalid player key"
+msgstr "Invalid player key"
+
+msgid "Invalid stream key"
+msgstr "Invalid stream key"
+
+msgid "Login"
+msgstr "Login"
+
+msgid "Password"
+msgstr "Password"
+
+msgid "Username"
+msgstr "Username"
+
+msgid "Toggle stream details"
+msgstr "Toggle stream details"
