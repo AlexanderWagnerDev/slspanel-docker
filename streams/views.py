@@ -25,6 +25,8 @@ LOGIN_ROUTE = 'streams:login'
 CREATE_STREAM_TEMPLATE = 'create_stream.html'
 ADD_PLAYER_TEMPLATE = 'add_player.html'
 STATS_KEY_TEMPLATE = 'stats_key.html'
+# Translated where it is shown; the .po files carry the msgid.
+API_ERROR = "API error"
 
 # Keys created through the panel are restricted to a conservative character set.
 STREAM_KEY_RE = re.compile(r'[A-Za-z0-9_.-]{1,200}')
@@ -250,44 +252,43 @@ def sls_stats(request, publisher_key):
     return JsonResponse(data)
 
 
+def _new_stream_payload(post):
+    """The POST /api/v1/streams body for the create form, or an error message."""
+    publisher_key = post.get("publisher") or 'live_' + secrets.token_hex(16)
+    player_key = post.get("player") or 'play_' + secrets.token_hex(16)
+    if not (_is_valid_stream_key(publisher_key) and _is_valid_stream_key(player_key)):
+        return None, _("Invalid stream key")
+    if publisher_key == player_key:
+        return None, _("Publisher and player key must differ")
+    data = {"publisher_key": publisher_key, "player_keys": [player_key]}
+    description = post.get("description", "").strip()
+    if description:
+        data["name"] = description
+        data["description"] = description
+    return data, None
+
+
 @require_http_methods(["GET", "POST"])
 @conditional_login_required
 def create_stream(request):
-    if request.method == "POST":
-        publisher_key = request.POST.get("publisher")
-        if not publisher_key:
-            publisher_key = 'live_' + secrets.token_hex(16)
-        player_key = request.POST.get("player")
-        if not player_key:
-            player_key = 'play_' + secrets.token_hex(16)
-        if not (_is_valid_stream_key(publisher_key) and _is_valid_stream_key(player_key)):
-            return render(request, CREATE_STREAM_TEMPLATE, {'error': _("Invalid stream key")})
-        if publisher_key == player_key:
-            return render(request, CREATE_STREAM_TEMPLATE, {
-                'error': _("Publisher and player key must differ"),
-            })
-        description = request.POST.get("description", "").strip()
-        data = {
-            "publisher_key": publisher_key,
-            "player_keys": [player_key],
-        }
-        if description:
-            data["name"] = description
-            data["description"] = description
-        code, payload = call_api('POST', API_STREAMS_ENDPOINT, data)
-        if _ok(code) and isinstance(payload, dict) and payload.get("stats_key"):
-            return _render_stats_key(
-                request,
-                payload.get("id"),
-                payload.get("publisher_key") or publisher_key,
-                payload["stats_key"],
-                created=True,
-            )
-        if _ok(code):
-            return redirect(INDEX_ROUTE)
-        error = _("Publisher key already exists") if code == 409 else _("API error")
-        return render(request, CREATE_STREAM_TEMPLATE, {'error': error, 'data': data})
-    return render(request, CREATE_STREAM_TEMPLATE)
+    if request.method != "POST":
+        return render(request, CREATE_STREAM_TEMPLATE)
+    data, error = _new_stream_payload(request.POST)
+    if error:
+        return render(request, CREATE_STREAM_TEMPLATE, {'error': error})
+    code, payload = call_api('POST', API_STREAMS_ENDPOINT, data)
+    if _ok(code) and isinstance(payload, dict) and payload.get("stats_key"):
+        return _render_stats_key(
+            request,
+            payload.get("id"),
+            payload.get("publisher_key") or data["publisher_key"],
+            payload["stats_key"],
+            created=True,
+        )
+    if _ok(code):
+        return redirect(INDEX_ROUTE)
+    error = _("Publisher key already exists") if code == 409 else _(API_ERROR)
+    return render(request, CREATE_STREAM_TEMPLATE, {'error': error, 'data': data})
 
 
 @require_http_methods(["GET", "POST"])
@@ -306,7 +307,7 @@ def add_player(request):
         stream = _fetch_stream(stream_id)
         if stream is None:
             return render(request, ADD_PLAYER_TEMPLATE, {
-                'error': _("API error"),
+                'error': _(API_ERROR),
                 'stream_id': stream_id,
                 'player_key': player_key,
             })
@@ -323,7 +324,7 @@ def add_player(request):
         if _ok(_set_player_keys(stream_id, keys)):
             return redirect(INDEX_ROUTE)
         return render(request, ADD_PLAYER_TEMPLATE, {
-            'error': _("API error"),
+            'error': _(API_ERROR),
             'stream_id': stream_id,
             'publisher_key': stream.get("publisher_key", ""),
             'player_key': player_key,
