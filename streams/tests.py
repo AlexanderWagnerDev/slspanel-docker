@@ -171,55 +171,85 @@ class LanguageConfigurationTests(TestCase):
         self.assertEqual(response.url, "/de/")
 
 
+STREAM = {
+    "id": 7,
+    "publisher_key": "pub",
+    "name": "desc",
+    "description": "desc",
+    "stats_key_hint": "7f3a",
+    "max_bitrate_kbps": None,
+    "max_players": None,
+    "takeover": 1,
+    "active": True,
+    "player_keys": ["play"],
+    "state": "live",
+    "players": 1,
+}
+
+
+def _api(responses):
+    """A call_api stand-in answering (method, endpoint) from a dict and recording calls."""
+    calls = []
+
+    def fake(method, endpoint, data=None):
+        calls.append((method, endpoint, data))
+        return responses.get((method, endpoint), (404, {}))
+
+    return fake, calls
+
+
 @override_settings(LANGUAGE_CODE="en")
 class IndexTemplateTests(TestCase):
-    """The copied statistics URL must use the configured statistics host."""
+    """The index renders sls-srtla streams with publish, player and stats URLs."""
 
     @override_settings(
         REQUIRE_LOGIN=False,
         SLS_DOMAIN_IP="stream.example",
         SLS_STATS_DOMAIN_IP="stats.example",
         SLS_STATS_PUBLIC_DOMAIN_IP="",
-        SLS_STATS_PORT=8789,
+        SLS_STATS_PORT=8080,
         SLS_STATS_SCHEME="https",
         SRT_PUBLISH_PORT=4001,
         SRT_PLAYER_PORT=4000,
         SRTLA_PUBLISH_PORT=5000,
     )
     def test_statistics_urls_use_statistics_domain(self):
-        entries = [{"publisher": "pub", "player": "play", "description": "desc"}]
-        with patch("streams.views._fetch_stream_entries", return_value=entries):
+        with patch("streams.views._fetch_streams", return_value=[STREAM]):
             with translation.override("en"):
                 response = Client().get("/en/")
 
         content = response.content.decode()
         self.assertEqual(response.status_code, 200)
-        self.assertIn("https://stats.example:8789/stats/play", content)
-        self.assertNotIn("https://stream.example:8789/stats/play", content)
+        self.assertIn("https://stats.example:8080/stats?key=sk_", content)
+        self.assertIn("7f3a", content)
+        self.assertNotIn("https://stream.example:8080/stats", content)
         self.assertIn("srt://stream.example:4001?streamid=pub", content)
+        self.assertIn("srtla://stream.example:5000?streamid=pub", content)
         self.assertIn("srt://stream.example:4000?streamid=play", content)
+        self.assertIn("/en/delete-stream/7/", content)
+        self.assertIn("/en/delete-player/7/play/", content)
+        self.assertIn("/en/rotate-stats-key/7/", content)
 
     @override_settings(
         REQUIRE_LOGIN=False,
         SLS_DOMAIN_IP="stream.example",
         SLS_STATS_DOMAIN_IP="internal.example",
         SLS_STATS_PUBLIC_DOMAIN_IP="public.example",
-        SLS_STATS_PORT=8789,
+        SLS_STATS_PORT=8080,
         SLS_STATS_SCHEME="https",
     )
     def test_statistics_urls_use_public_domain(self):
-        entries = [{"publisher": "pub", "player": "play", "description": "desc"}]
-        with patch("streams.views._fetch_stream_entries", return_value=entries):
+        with patch("streams.views._fetch_streams", return_value=[STREAM]):
             with translation.override("en"):
                 response = Client().get("/en/")
 
         content = response.content.decode()
-        self.assertIn("https://public.example:8789/stats/play", content)
-        self.assertNotIn("https://internal.example:8789/stats/play", content)
+        self.assertIn("https://public.example:8080/stats", content)
+        self.assertNotIn("https://internal.example:8080/stats", content)
 
     @override_settings(REQUIRE_LOGIN=False)
     def test_index_surfaces_stream_fetch_failure(self):
-        with patch("streams.views._fetch_stream_entries", return_value=None):
+        with patch("streams.views._fetch_streams", return_value=None):
             with translation.override("en"):
                 response = Client().get("/en/")
 
@@ -231,20 +261,19 @@ class IndexTemplateTests(TestCase):
         SLS_DOMAIN_IP="stream.example",
         SLS_STATS_DOMAIN_IP="",
         SLS_STATS_PUBLIC_DOMAIN_IP="",
-        SLS_STATS_PORT=8789,
+        SLS_STATS_PORT=8080,
         SLS_STATS_SCHEME="http",
     )
     def test_empty_statistics_domain_falls_back_to_stream_domain(self):
-        entries = [{"publisher": "pub", "player": "play", "description": "desc"}]
-        with patch("streams.views._fetch_stream_entries", return_value=entries):
+        with patch("streams.views._fetch_streams", return_value=[STREAM]):
             with translation.override("en"):
                 response = Client().get("/en/")
 
-        self.assertContains(response, "http://stream.example:8789/stats/play")
+        self.assertContains(response, "http://stream.example:8080/stats")
 
     @override_settings(REQUIRE_LOGIN=False)
     def test_mobile_viewport_is_declared(self):
-        with patch("streams.views._fetch_stream_entries", return_value=[]):
+        with patch("streams.views._fetch_streams", return_value=[]):
             with translation.override("en"):
                 response = Client().get("/en/")
 
@@ -253,6 +282,18 @@ class IndexTemplateTests(TestCase):
             '<meta name="viewport" content="width=device-width, initial-scale=1">',
         )
         self.assertContains(response, 'data-bs-theme="dark"')
+
+    def test_fetch_streams_reads_the_v1_stream_list(self):
+        fake, calls = _api({("GET", "/api/v1/streams"): (200, [STREAM, "junk", {"no": "id"}])})
+        with patch("streams.views.call_api", side_effect=fake):
+            streams = views._fetch_streams()
+
+        self.assertEqual(streams, [STREAM])
+        self.assertEqual(calls[0][:2], ("GET", "/api/v1/streams"))
+
+    def test_fetch_streams_rejects_a_non_list_body(self):
+        with patch("streams.views.call_api", return_value=(200, {"data": []})):
+            self.assertIsNone(views._fetch_streams())
 
 
 class InitConfigTests(TestCase):
@@ -297,89 +338,215 @@ class InputValidationTests(TestCase):
 
         self.assertFalse(_is_valid_stream_key("play\n"))
 
+    def test_server_key_follows_the_sls_srtla_rule(self):
+        self.assertTrue(views._is_server_key("live_hsgif789"))
+        self.assertTrue(views._is_server_key("imported:key"))
+        self.assertFalse(views._is_server_key("live/stream"))
+        self.assertFalse(views._is_server_key("a,b"))
+        self.assertFalse(views._is_server_key("bad..key"))
+        self.assertFalse(views._is_server_key("play\n"))
+
     def test_endpoint_rejects_trailing_newline(self):
         from streams.views import _is_safe_endpoint
 
-        self.assertFalse(_is_safe_endpoint("/api/stream-ids\n"))
+        self.assertFalse(_is_safe_endpoint("/api/v1/streams\n"))
 
-    @override_settings(
-        REQUIRE_LOGIN=False,
-        SLS_STATS_DOMAIN_IP="internal.example",
-        SLS_STATS_PUBLIC_DOMAIN_IP="public.example",
-        SLS_STATS_PORT=8789,
-        SLS_STATS_SCHEME="http",
-    )
-    def test_stats_proxy_uses_internal_domain(self):
-        response = Mock()
-        response.raise_for_status.return_value = None
-        response.json.return_value = {"publisher": {}, "status": "ok"}
-        with patch("streams.views.requests.get", return_value=response) as get:
-            result = Client().get("/en/sls-stats/play_ok/")
+    def test_endpoint_is_limited_to_the_v1_api(self):
+        self.assertTrue(views._is_safe_endpoint("/api/v1/streams/1/players"))
+        self.assertFalse(views._is_safe_endpoint("/api/stream-ids"))
+        self.assertFalse(views._is_safe_endpoint("/api/v1/../healthz"))
+
+    @override_settings(REQUIRE_LOGIN=False)
+    def test_stats_proxy_uses_the_authenticated_v1_stats_route(self):
+        payload = {"schema": "stats.v1", "publisher": "live_ok", "publisher_connected": True}
+        with patch("streams.views.call_api", return_value=(200, payload)) as api:
+            result = Client().get("/en/sls-stats/live_ok/")
 
         self.assertEqual(result.status_code, 200)
-        self.assertIn("internal.example", get.call_args.args[0])
-        self.assertNotIn("public.example", get.call_args.args[0])
+        self.assertEqual(result.json(), payload)
+        api.assert_called_once_with("GET", "/api/v1/stats/live_ok")
+
+    @override_settings(REQUIRE_LOGIN=False)
+    def test_stats_proxy_encodes_the_publisher_key(self):
+        with patch("streams.views.call_api", return_value=(200, {})) as api:
+            Client().get("/en/sls-stats/key%3Awith%25/")
+
+        api.assert_called_once_with("GET", "/api/v1/stats/key%3Awith%25")
+
+    @override_settings(REQUIRE_LOGIN=False)
+    def test_stats_proxy_accepts_a_key_with_a_tilde(self):
+        # quote() keeps `~` (an unreserved character), so the endpoint filter must allow it.
+        with patch("streams.views.requests.get") as get:
+            get.return_value = Mock(status_code=200, content=b"{}", json=Mock(return_value={}))
+            result = Client().get("/en/sls-stats/live~camera/")
+
+        self.assertEqual(result.status_code, 200)
+        self.assertTrue(get.call_args.args[0].endswith("/api/v1/stats/live~camera"))
 
     @override_settings(REQUIRE_LOGIN=False)
     def test_stats_proxy_rejects_non_object_response(self):
-        response = Mock()
-        response.raise_for_status.return_value = None
-        response.json.return_value = [1, 2]
-        with patch("streams.views.requests.get", return_value=response):
-            result = Client().get("/en/sls-stats/play_ok/")
+        with patch("streams.views.call_api", return_value=(200, [1, 2])):
+            result = Client().get("/en/sls-stats/live_ok/")
 
         self.assertEqual(result.status_code, 502)
         self.assertEqual(result.json()["status"], "error")
 
     @override_settings(REQUIRE_LOGIN=False)
+    def test_stats_proxy_reports_an_unknown_stream(self):
+        with patch("streams.views.call_api", return_value=(404, {"status": 404})):
+            result = Client().get("/en/sls-stats/live_gone/")
+
+        self.assertEqual(result.status_code, 404)
+
+    @override_settings(REQUIRE_LOGIN=False)
     def test_streams_status_reports_fetch_failure(self):
-        with patch("streams.views._fetch_stream_entries", return_value=None):
+        with patch("streams.views._fetch_streams", return_value=None):
             response = Client().get("/en/api/streams-status/")
 
         self.assertEqual(response.status_code, 502)
         self.assertEqual(response.json()["status"], "error")
 
     @override_settings(REQUIRE_LOGIN=False)
-    def test_delete_stream_reports_fetch_failure(self):
-        with patch("streams.views._fetch_stream_entries", return_value=None):
-            response = Client().post("/en/delete-stream/pub/")
+    def test_streams_status_lists_publishers_and_players(self):
+        with patch("streams.views._fetch_streams", return_value=[STREAM]):
+            response = Client().get("/en/api/streams-status/")
+
+        self.assertEqual(
+            response.json()["streams"],
+            [{"id": 7, "publisher": "pub", "player": ["play"], "description": "desc", "state": "live"}],
+        )
+
+    @override_settings(REQUIRE_LOGIN=False)
+    def test_create_stream_posts_a_v1_stream_and_shows_the_stats_key_once(self):
+        created = {"id": 3, "publisher_key": "live_ok", "stats_key": "sk_secret", "player_keys": ["play_ok"]}
+        fake, calls = _api({("POST", "/api/v1/streams"): (201, created)})
+        with patch("streams.views.call_api", side_effect=fake):
+            response = Client().post(
+                "/en/create-stream/",
+                {"publisher": "live_ok", "player": "play_ok", "description": "Cam 1"},
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            calls[0][2],
+            {"publisher_key": "live_ok", "player_keys": ["play_ok"], "name": "Cam 1", "description": "Cam 1"},
+        )
+        self.assertContains(response, "stats?key=sk_secret&amp;slsstats")
+        self.assertContains(response, "stats?key=sk_secret&amp;openirlstats")
+
+    @override_settings(REQUIRE_LOGIN=False)
+    def test_create_stream_reports_a_duplicate_publisher_key(self):
+        with patch("streams.views.call_api", return_value=(409, {"status": 409})):
+            response = Client().post("/en/create-stream/", {"publisher": "live_ok", "player": "play_ok"})
+
+        self.assertContains(response, "Publisher key already exists")
+
+    @override_settings(REQUIRE_LOGIN=False)
+    def test_create_stream_rejects_equal_publisher_and_player_key(self):
+        with patch("streams.views.call_api") as api:
+            response = Client().post("/en/create-stream/", {"publisher": "same", "player": "same"})
+
+        self.assertContains(response, "Publisher and player key must differ")
+        api.assert_not_called()
+
+    @override_settings(REQUIRE_LOGIN=False)
+    def test_add_player_appends_to_the_player_key_list(self):
+        fake, calls = _api({
+            ("GET", "/api/v1/streams/7"): (200, STREAM),
+            ("POST", "/api/v1/streams/7/players"): (200, {}),
+        })
+        with patch("streams.views.call_api", side_effect=fake):
+            response = Client().post(
+                "/en/add-player/", {"stream_id": "7", "player_key": "play_two", "confirm": ""}
+            )
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(calls[-1], ("POST", "/api/v1/streams/7/players", {"player_keys": ["play", "play_two"]}))
+
+    @override_settings(REQUIRE_LOGIN=False)
+    def test_add_player_requires_a_numeric_stream_id(self):
+        response = Client().post("/en/add-player/", {"stream_id": "../escape", "player_key": "play_ok"})
+
+        self.assertEqual(response.status_code, 400)
+
+    @override_settings(REQUIRE_LOGIN=False)
+    def test_delete_stream_deletes_by_id(self):
+        fake, calls = _api({("DELETE", "/api/v1/streams/7"): (204, {})})
+        with patch("streams.views.call_api", side_effect=fake):
+            response = Client().post("/en/delete-stream/7/")
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(calls, [("DELETE", "/api/v1/streams/7", None)])
+
+    @override_settings(REQUIRE_LOGIN=False)
+    def test_delete_stream_explains_a_missing_admin_permission(self):
+        with patch("streams.views.call_api", return_value=(403, {})):
+            response = Client().post("/en/delete-stream/7/")
 
         self.assertEqual(response.status_code, 502)
+        self.assertIn(b"admin", response.content)
 
     @override_settings(REQUIRE_LOGIN=False)
     def test_delete_stream_reports_delete_failure(self):
-        entries = [{"publisher": "pub", "player": "play"}]
-        with patch("streams.views._fetch_stream_entries", return_value=entries):
-            with patch("streams.views.call_api", return_value=(429, {})):
-                response = Client().post("/en/delete-stream/pub/")
+        with patch("streams.views.call_api", return_value=(429, {})):
+            response = Client().post("/en/delete-stream/7/")
 
         self.assertEqual(response.status_code, 502)
 
     @override_settings(REQUIRE_LOGIN=False)
-    def test_delete_stream_success_redirects(self):
-        entries = [{"publisher": "pub", "player": "play"}]
-        with patch("streams.views._fetch_stream_entries", return_value=entries):
-            with patch("streams.views.call_api", return_value=(200, {})):
-                response = Client().post("/en/delete-stream/pub/")
+    def test_delete_stream_accepts_not_found(self):
+        with patch("streams.views.call_api", return_value=(404, {})):
+            response = Client().post("/en/delete-stream/7/")
 
         self.assertEqual(response.status_code, 302)
+
+    @override_settings(REQUIRE_LOGIN=False)
+    def test_delete_player_removes_only_that_key(self):
+        stream = dict(STREAM, player_keys=["play", "play_two"])
+        fake, calls = _api({
+            ("GET", "/api/v1/streams/7"): (200, stream),
+            ("POST", "/api/v1/streams/7/players"): (200, {}),
+        })
+        with patch("streams.views.call_api", side_effect=fake):
+            response = Client().post("/en/delete-player/7/play/")
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(calls[-1], ("POST", "/api/v1/streams/7/players", {"player_keys": ["play_two"]}))
 
     @override_settings(REQUIRE_LOGIN=False)
     def test_delete_player_reports_api_failure(self):
-        with patch("streams.views.call_api", return_value=(403, {})):
-            response = Client().post("/en/delete-player/play/")
+        fake, _calls = _api({
+            ("GET", "/api/v1/streams/7"): (200, STREAM),
+            ("POST", "/api/v1/streams/7/players"): (403, {}),
+        })
+        with patch("streams.views.call_api", side_effect=fake):
+            response = Client().post("/en/delete-player/7/play/")
 
         self.assertEqual(response.status_code, 502)
 
     @override_settings(REQUIRE_LOGIN=False)
-    def test_delete_player_accepts_not_found(self):
-        with patch("streams.views.call_api", return_value=(404, {})):
-            response = Client().post("/en/delete-player/play/")
+    def test_delete_player_of_an_unknown_key_is_a_no_op(self):
+        fake, calls = _api({("GET", "/api/v1/streams/7"): (200, STREAM)})
+        with patch("streams.views.call_api", side_effect=fake):
+            response = Client().post("/en/delete-player/7/other/")
 
         self.assertEqual(response.status_code, 302)
+        self.assertEqual(len(calls), 1)
 
     @override_settings(REQUIRE_LOGIN=False)
-    def test_stats_rejects_traversal_like_player_key(self):
+    def test_rotate_stats_key_shows_the_new_key(self):
+        fake, _calls = _api({
+            ("POST", "/api/v1/streams/7/rotate-stats-key"): (200, {"id": 7, "stats_key": "sk_new"}),
+            ("GET", "/api/v1/streams/7"): (200, STREAM),
+        })
+        with patch("streams.views.call_api", side_effect=fake):
+            response = Client().post("/en/rotate-stats-key/7/")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "stats?key=sk_new")
+
+    @override_settings(REQUIRE_LOGIN=False)
+    def test_stats_rejects_traversal_like_publisher_key(self):
         with translation.override("en"):
             response = Client().get("/en/sls-stats/bad..key/")
 
@@ -397,11 +564,11 @@ class InputValidationTests(TestCase):
         self.assertContains(response, "Invalid stream key")
 
     @override_settings(REQUIRE_LOGIN=False)
-    def test_add_player_rejects_traversal_like_publisher_key(self):
+    def test_add_player_rejects_traversal_like_player_key(self):
         with translation.override("en"):
             response = Client().post(
                 "/en/add-player/",
-                {"publisher_key": "../escape", "player_key": "play_ok", "description": ""},
+                {"stream_id": "7", "player_key": "../escape", "confirm": ""},
             )
 
         self.assertEqual(response.status_code, 400)
@@ -412,9 +579,19 @@ class InputValidationTests(TestCase):
                 "streams.views.requests.get",
                 side_effect=requests.ConnectionError("internal detail"),
             ):
-                code, payload = views.call_api("GET", "/api/stream-ids")
+                code, payload = views.call_api("GET", "/api/v1/streams")
 
         self.assertIsNone(code)
         self.assertEqual(payload, {})
         self.assertNotIn("internal detail", str(payload))
         self.assertIn("SLS API request failed", "\n".join(logs.output))
+
+    def test_call_api_treats_a_non_json_body_as_a_failure(self):
+        response = Mock(status_code=200, content=b"<html>")
+        response.json.side_effect = ValueError("not json")
+        with self.assertLogs("streams.views", level="WARNING"):
+            with patch("streams.views.requests.get", return_value=response):
+                code, payload = views.call_api("GET", "/api/v1/streams")
+
+        self.assertIsNone(code)
+        self.assertEqual(payload, {})

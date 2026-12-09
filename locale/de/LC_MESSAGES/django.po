@@ -123,3 +123,84 @@ msgstr "Fehler beim Laden der Statistiken"
 
 msgid "Stats not available"
 msgstr "Statistiken nicht verfügbar"
+
+msgid "Statistics"
+msgstr "Statistiken"
+
+msgid "The stats key is shown only once. Create a new one to get a full stats URL; the old key stops working."
+msgstr "Der Stats-Key wird nur einmal angezeigt. Erstelle einen neuen, um eine vollständige Stats-URL zu erhalten; der alte Key funktioniert dann nicht mehr."
+
+msgid "New Stats Key"
+msgstr "Neuer Stats-Key"
+
+msgid "Live"
+msgstr "Live"
+
+msgid "Offline"
+msgstr "Offline"
+
+msgid "SRTLA links"
+msgstr "SRTLA-Verbindungen"
+
+msgid "Stats Key"
+msgstr "Stats-Key"
+
+msgid "Stream created"
+msgstr "Stream erstellt"
+
+msgid "Copy the stats URLs now. The stats key is shown only once; the panel cannot show it again."
+msgstr "Kopiere die Stats-URLs jetzt. Der Stats-Key wird nur einmal angezeigt; das Panel kann ihn nicht erneut anzeigen."
+
+msgid "Stats URL (SLS / NOALBS SrtLiveServer)"
+msgstr "Stats-URL (SLS / NOALBS SrtLiveServer)"
+
+msgid "Stats URL (OpenIRL / NOALBS OpenIRL)"
+msgstr "Stats-URL (OpenIRL / NOALBS OpenIRL)"
+
+msgid "Back to streams"
+msgstr "Zurück zu den Streams"
+
+msgid "Publisher and player key must differ"
+msgstr "Publisher- und Player-Key müssen sich unterscheiden"
+
+msgid "Publisher key already exists"
+msgstr "Der Publisher-Key existiert bereits"
+
+msgid "Invalid stream"
+msgstr "Ungültiger Stream"
+
+msgid "The SLS API key needs the admin permission to delete a stream."
+msgstr "Der SLS-API-Key benötigt die admin-Berechtigung, um einen Stream zu löschen."
+
+msgid "Failed to create a new stats key."
+msgstr "Neuer Stats-Key konnte nicht erstellt werden."
+
+msgid "API error"
+msgstr "API-Fehler"
+
+msgid "Failed to delete player."
+msgstr "Player konnte nicht gelöscht werden."
+
+msgid "Failed to delete stream."
+msgstr "Stream konnte nicht gelöscht werden."
+
+msgid "Invalid credentials"
+msgstr "Ungültige Zugangsdaten"
+
+msgid "Invalid player key"
+msgstr "Ungültiger Player-Key"
+
+msgid "Invalid stream key"
+msgstr "Ungültiger Stream-Key"
+
+msgid "Login"
+msgstr "Anmelden"
+
+msgid "Password"
+msgstr "Passwort"
+
+msgid "Username"
+msgstr "Benutzername"
+
+msgid "Toggle stream details"
+msgstr "Stream-Details ein-/ausblenden"

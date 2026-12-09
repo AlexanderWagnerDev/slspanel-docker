@@ -1,0 +1,45 @@
+{% extends 'base.html' %}
+{% load i18n %}
+{% block title %}{% trans "Stats Key" %}{% endblock %}
+
+{% block content %}
+<div class="container mt-5">
+    <h1 class="mb-4">{% if created %}{% trans "Stream created" %}{% else %}{% trans "New Stats Key" %}{% endif %}</h1>
+    <div class="alert alert-warning" role="alert">
+        {% trans "Copy the stats URLs now. The stats key is shown only once; the panel cannot show it again." %}
+    </div>
+    {% if publisher_key %}
+    <strong>{% trans "Publisher Key" %}:</strong>
+    <button type="button" class="copy-button blur-text" data-url="{{ publisher_key }}"
+          onclick="copyToClipboard(this)" onkeyup="if(event.key==='Enter') copyToClipboard(this)">
+        {{ publisher_key }}
+    </button>
+    <span class="copy-feedback"></span><br>
+    {% endif %}
+    <strong>{% trans "Stats Key" %}:</strong>
+    <button type="button" class="copy-button blur-text" data-url="{{ stats_key }}"
+          onclick="copyToClipboard(this)" onkeyup="if(event.key==='Enter') copyToClipboard(this)">
+        {{ stats_key }}
+    </button>
+    <span class="copy-feedback"></span><br>
+    <strong>{% trans "Stats URL" %}:</strong>
+    <button type="button" class="copy-button blur-text" data-url="{{ stats_url }}"
+          onclick="copyToClipboard(this)" onkeyup="if(event.key==='Enter') copyToClipboard(this)">
+        {{ stats_url }}
+    </button>
+    <span class="copy-feedback"></span><br>
+    <strong>{% trans "Stats URL (SLS / NOALBS SrtLiveServer)" %}:</strong>
+    <button type="button" class="copy-button blur-text" data-url="{{ stats_url_sls }}"
+          onclick="copyToClipboard(this)" onkeyup="if(event.key==='Enter') copyToClipboard(this)">
+        {{ stats_url_sls }}
+    </button>
+    <span class="copy-feedback"></span><br>
+    <strong>{% trans "Stats URL (OpenIRL / NOALBS OpenIRL)" %}:</strong>
+    <button type="button" class="copy-button blur-text" data-url="{{ stats_url_openirl }}"
+          onclick="copyToClipboard(this)" onkeyup="if(event.key==='Enter') copyToClipboard(this)">
+        {{ stats_url_openirl }}
+    </button>
+    <span class="copy-feedback"></span><br>
+    <a href="{% url 'streams:index' %}" class="btn btn-primary mt-4">{% trans "Back to streams" %}</a>
+</div>
+{% endblock %}

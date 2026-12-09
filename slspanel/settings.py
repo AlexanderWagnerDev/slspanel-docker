@@ -20,10 +20,10 @@ SRTLA_PUBLISH_PORT = int(os.getenv("SRTLA_PUBLISH_PORT", 5000))
 SLS_DOMAIN_IP = os.getenv("SLS_DOMAIN_IP", "localhost")
 SLS_STATS_DOMAIN_IP = os.getenv("SLS_STATS_DOMAIN_IP") or SLS_DOMAIN_IP
 SLS_STATS_PUBLIC_DOMAIN_IP = os.getenv("SLS_STATS_PUBLIC_DOMAIN_IP") or SLS_STATS_DOMAIN_IP
-SLS_STATS_PORT = int(os.getenv("SLS_STATS_PORT", 8789))
+SLS_STATS_PORT = int(os.getenv("SLS_STATS_PORT", 8080))
 SLS_STATS_SCHEME = os.getenv("SLS_STATS_SCHEME", "http")
 
-SLS_API_URL = os.getenv("SLS_API_URL", "http://localhost:8789")
+SLS_API_URL = os.getenv("SLS_API_URL", "http://localhost:8080")
 SLS_API_KEY = os.getenv("SLS_API_KEY", "")
 
 USE_I18N = True
