@@ -2,6 +2,7 @@ import logging
 import re
 import secrets
 from functools import wraps
+from urllib.parse import quote
 
 import requests
 from django.conf import settings
@@ -11,22 +12,28 @@ from django.shortcuts import redirect, render
 from django.utils.translation import gettext as _
 from django.views.decorators.http import require_GET, require_POST, require_http_methods
 
-API_URL = (settings.SLS_API_URL if hasattr(settings, 'SLS_API_URL') else 'http://localhost:8789').rstrip('/')
+API_URL = (settings.SLS_API_URL if hasattr(settings, 'SLS_API_URL') else 'http://localhost:8080').rstrip('/')
 API_KEY = settings.SLS_API_KEY if hasattr(settings, 'SLS_API_KEY') else ''
 
 logger = logging.getLogger(__name__)
 
-API_STREAM_IDS_ENDPOINT = '/api/stream-ids'
+# sls-srtla REST API (https://github.com/AlexanderWagnerDev/sls-srtla, docs/API.md).
+API_STREAMS_ENDPOINT = '/api/v1/streams'
+API_STATS_ENDPOINT = '/api/v1/stats'
 INDEX_ROUTE = 'streams:index'
 LOGIN_ROUTE = 'streams:login'
 CREATE_STREAM_TEMPLATE = 'create_stream.html'
 ADD_PLAYER_TEMPLATE = 'add_player.html'
+STATS_KEY_TEMPLATE = 'stats_key.html'
 
-# Stream keys are used as path segments when calling the SLS API, so they must be
-# restricted to a safe character set to prevent path traversal (e.g. "../").
+# Keys created through the panel are restricted to a conservative character set.
 STREAM_KEY_RE = re.compile(r'[A-Za-z0-9_.-]{1,200}')
-# Only allow API endpoints below the fixed /api/ root and reject traversal sequences.
-API_ENDPOINT_RE = re.compile(r'/api/[A-Za-z0-9_./-]*')
+# Keys that already exist on the server (e.g. imported from an SLS streams.db) follow
+# the server's own rule: one token of at most 256 characters, no whitespace, no `/`,
+# and none of the characters SRT reserves inside a stream id.
+SERVER_KEY_RE = re.compile(r'[^\s/,#?&\\]{1,256}')
+# Only allow API endpoints below the fixed /api/v1/ root and reject traversal sequences.
+API_ENDPOINT_RE = re.compile(r'/api/v1/[A-Za-z0-9_./%-]*')
 
 
 def conditional_login_required(view_func):
@@ -43,6 +50,14 @@ def _is_valid_stream_key(key):
     return (
         isinstance(key, str)
         and bool(STREAM_KEY_RE.fullmatch(key))
+        and '..' not in key
+    )
+
+
+def _is_server_key(key):
+    return (
+        isinstance(key, str)
+        and bool(SERVER_KEY_RE.fullmatch(key))
         and '..' not in key
     )
 
@@ -70,43 +85,83 @@ def call_api(method, endpoint, data=None):
         else:
             return None, "Unsupported method"
         return response.status_code, response.json() if response.content else {}
-    except requests.RequestException:
+    except (requests.RequestException, ValueError):
         logger.warning("SLS API request failed for %s %s", method, endpoint, exc_info=True)
         return None, {}
 
 
-def _fetch_stream_entries():
-    code, res = call_api('GET', API_STREAM_IDS_ENDPOINT)
-    if code is None or not (200 <= code < 300):
+def _ok(code):
+    return code is not None and 200 <= code < 300
+
+
+def _fetch_streams():
+    """Every stream definition of the server, or None when the API is unreachable."""
+    code, res = call_api('GET', API_STREAMS_ENDPOINT)
+    if not _ok(code) or not isinstance(res, list):
         return None
-    if not isinstance(res, dict):
+    return [entry for entry in res if isinstance(entry, dict) and isinstance(entry.get("id"), int)]
+
+
+def _fetch_stream(stream_id):
+    """One stream definition; None when it cannot be read."""
+    code, res = call_api('GET', f'{API_STREAMS_ENDPOINT}/{int(stream_id)}')
+    if not _ok(code) or not isinstance(res, dict):
         return None
-    data = res.get("data")
-    if not isinstance(data, list):
-        return None
-    return [entry for entry in data if isinstance(entry, dict)]
+    return res
 
 
-def _group_by_publisher(entries):
-    publisher_map = {}
-    for entry in entries:
-        pub = entry.get("publisher")
-        player = entry.get("player")
-        desc = entry.get("description", "")
-        if not pub:
-            continue
+def _player_keys(stream):
+    keys = stream.get("player_keys")
+    if not isinstance(keys, list):
+        return []
+    return [k for k in keys if isinstance(k, str) and k]
 
-        if pub not in publisher_map:
-            publisher_map[pub] = {"publisher": pub, "player": [], "description": ""}
 
-        if player:
-            player_obj = {"key": player, "description": desc}
-            if player_obj not in publisher_map[pub]["player"]:
-                publisher_map[pub]["player"].append(player_obj)
+def _stream_view(stream):
+    """Map a sls-srtla stream to the shape the templates render."""
+    description = stream.get("description") or stream.get("name") or ""
+    return {
+        "id": stream["id"],
+        "publisher": stream.get("publisher_key") or "",
+        "name": stream.get("name") or "",
+        "description": description,
+        "main_description": description,
+        "player": [{"key": key} for key in _player_keys(stream)],
+        "state": stream.get("state") or "",
+        "players": stream.get("players") or 0,
+        "stats_key_hint": stream.get("stats_key_hint") or "",
+    }
 
-        if not publisher_map[pub]["description"] and desc:
-            publisher_map[pub]["description"] = desc
-    return publisher_map
+
+def _stats_base_url():
+    scheme = getattr(settings, 'SLS_STATS_SCHEME', 'http')
+    host = (
+        getattr(settings, 'SLS_STATS_PUBLIC_DOMAIN_IP', '')
+        or getattr(settings, 'SLS_STATS_DOMAIN_IP', '')
+        or settings.SLS_DOMAIN_IP
+    )
+    return f"{scheme}://{host}:{settings.SLS_STATS_PORT}/stats"
+
+
+def _set_player_keys(stream_id, keys):
+    code, _payload = call_api(
+        'POST', f'{API_STREAMS_ENDPOINT}/{int(stream_id)}/players', {"player_keys": keys}
+    )
+    return code
+
+
+def _render_stats_key(request, stream_id, publisher_key, stats_key, created):
+    base = _stats_base_url()
+    stats_url = f"{base}?key={quote(stats_key, safe='')}"
+    return render(request, STATS_KEY_TEMPLATE, {
+        'created': created,
+        'stream_id': stream_id,
+        'publisher_key': publisher_key,
+        'stats_key': stats_key,
+        'stats_url': stats_url,
+        'stats_url_sls': f"{stats_url}&slsstats",
+        'stats_url_openirl': f"{stats_url}&openirlstats",
+    })
 
 
 @require_http_methods(["GET", "POST"])
@@ -133,17 +188,12 @@ def logout_view(request):
 @require_GET
 @conditional_login_required
 def index(request):
-    entries = _fetch_stream_entries()
+    entries = _fetch_streams()
     api_error = entries is None
-    streams = list(_group_by_publisher(entries or []).values())
+    streams = [_stream_view(entry) for entry in entries or []]
 
     for s in streams:
-        if s["player"]:
-            s["main_player"] = s["player"][0]["key"]
-            s["main_description"] = s["player"][0]["description"]
-        else:
-            s["main_player"] = None
-            s["main_description"] = ""
+        s["main_player"] = s["player"][0]["key"] if s["player"] else None
 
     context = {
         'streams': streams,
@@ -152,12 +202,7 @@ def index(request):
         'srt_player_port': settings.SRT_PLAYER_PORT,
         'srtla_publish_port': settings.SRTLA_PUBLISH_PORT,
         'sls_domain_ip': settings.SLS_DOMAIN_IP,
-        'sls_stats_domain_ip': getattr(settings, 'SLS_STATS_DOMAIN_IP', '') or settings.SLS_DOMAIN_IP,
-        'sls_stats_public_domain_ip': getattr(settings, 'SLS_STATS_PUBLIC_DOMAIN_IP', '')
-        or getattr(settings, 'SLS_STATS_DOMAIN_IP', '')
-        or settings.SLS_DOMAIN_IP,
-        'sls_stats_port': settings.SLS_STATS_PORT,
-        'sls_stats_scheme': getattr(settings, 'SLS_STATS_SCHEME', 'http'),
+        'stats_base_url': _stats_base_url(),
     }
     return render(request, 'index.html', context)
 
@@ -165,7 +210,7 @@ def index(request):
 @require_GET
 @conditional_login_required
 def streams_status_json(request):
-    entries = _fetch_stream_entries()
+    entries = _fetch_streams()
     if entries is None:
         return JsonResponse(
             {
@@ -175,40 +220,34 @@ def streams_status_json(request):
             },
             status=502,
         )
-    publisher_map = {}
+    streams = []
     for entry in entries:
-        pub = entry.get("publisher")
-        player = entry.get("player")
-        desc = entry.get("description", "")
-        if not pub:
-            continue
-        if pub not in publisher_map:
-            publisher_map[pub] = {"publisher": pub, "player": [], "description": desc}
-        if desc:
-            publisher_map[pub]["description"] = desc
-        if player and player not in publisher_map[pub]["player"]:
-            publisher_map[pub]["player"].append(player)
-    streams = list(publisher_map.values())
+        view = _stream_view(entry)
+        streams.append({
+            "id": view["id"],
+            "publisher": view["publisher"],
+            "player": [p["key"] for p in view["player"]],
+            "description": view["description"],
+            "state": view["state"],
+        })
     return JsonResponse({"streams": streams})
 
 
 @require_GET
 @conditional_login_required
-def sls_stats(request, player_key):
-    if not _is_valid_stream_key(player_key):
-        return JsonResponse({"error": "Invalid player key", "status": "error"}, status=400)
+def sls_stats(request, publisher_key):
+    """Proxy the stream's `stats.v1` statistics; the API key stays on the server."""
+    if not _is_server_key(publisher_key):
+        return JsonResponse({"error": "Invalid publisher key", "status": "error"}, status=400)
 
-    scheme = getattr(settings, 'SLS_STATS_SCHEME', 'http')
-    try:
-        url = f"{scheme}://{settings.SLS_STATS_DOMAIN_IP}:{settings.SLS_STATS_PORT}/stats/{player_key}"
-        response = requests.get(url, timeout=5)
-        response.raise_for_status()
-        data = response.json()
-        if not isinstance(data, dict):
-            return JsonResponse({"error": "Invalid stats response", "status": "error"}, status=502)
-        return JsonResponse(data)
-    except requests.RequestException:
+    code, data = call_api('GET', f"{API_STATS_ENDPOINT}/{quote(publisher_key, safe='')}")
+    if code is None:
         return JsonResponse({"error": "Failed to fetch stats", "status": "error"}, status=500)
+    if code == 404:
+        return JsonResponse({"error": "Unknown stream", "status": "error"}, status=404)
+    if not _ok(code) or not isinstance(data, dict):
+        return JsonResponse({"error": "Invalid stats response", "status": "error"}, status=502)
+    return JsonResponse(data)
 
 
 @require_http_methods(["GET", "POST"])
@@ -223,84 +262,118 @@ def create_stream(request):
             player_key = 'play_' + secrets.token_hex(16)
         if not (_is_valid_stream_key(publisher_key) and _is_valid_stream_key(player_key)):
             return render(request, CREATE_STREAM_TEMPLATE, {'error': _("Invalid stream key")})
-        description = request.POST.get("description", "")
+        if publisher_key == player_key:
+            return render(request, CREATE_STREAM_TEMPLATE, {
+                'error': _("Publisher and player key must differ"),
+            })
+        description = request.POST.get("description", "").strip()
         data = {
-            "publisher": publisher_key,
-            "player": player_key,
-            "description": description,
+            "publisher_key": publisher_key,
+            "player_keys": [player_key],
         }
-        code, _payload = call_api('POST', API_STREAM_IDS_ENDPOINT, data)
-        if code and 200 <= code < 300:
+        if description:
+            data["name"] = description
+            data["description"] = description
+        code, payload = call_api('POST', API_STREAMS_ENDPOINT, data)
+        if _ok(code) and isinstance(payload, dict) and payload.get("stats_key"):
+            return _render_stats_key(
+                request,
+                payload.get("id"),
+                payload.get("publisher_key") or publisher_key,
+                payload["stats_key"],
+                created=True,
+            )
+        if _ok(code):
             return redirect(INDEX_ROUTE)
-        else:
-            return render(request, CREATE_STREAM_TEMPLATE, {'error': _("API error"), 'data': data})
+        error = _("Publisher key already exists") if code == 409 else _("API error")
+        return render(request, CREATE_STREAM_TEMPLATE, {'error': error, 'data': data})
     return render(request, CREATE_STREAM_TEMPLATE)
 
 
 @require_http_methods(["GET", "POST"])
 @conditional_login_required
 def add_player(request):
-    if request.method == "POST":
-        publisher_key = request.POST.get("publisher_key")
-        description = request.POST.get("description", "")
-        if not _is_valid_stream_key(publisher_key):
-            return HttpResponseBadRequest(_("Invalid publisher key"))
-        if 'confirm' in request.POST:
-            player_key = request.POST.get("player_key")
-            if not _is_valid_stream_key(player_key):
-                return HttpResponseBadRequest(_("Invalid player key"))
-            data = {"publisher": publisher_key, "player": player_key, "description": description}
-            code, _payload = call_api('POST', API_STREAM_IDS_ENDPOINT, data)
-            if code and 200 <= code < 300:
-                return redirect(INDEX_ROUTE)
-            else:
-                return render(request, ADD_PLAYER_TEMPLATE, {
-                    'error': _("API error"),
-                    'publisher_key': publisher_key,
-                    'player_key': player_key,
-                    'description': description,
-                })
-        else:
-            player_key = 'play_' + secrets.token_hex(16)
-            return render(request, ADD_PLAYER_TEMPLATE, {
-                'publisher_key': publisher_key,
-                'player_key': player_key,
-                'description': description,
-            })
+    source = request.POST if request.method == "POST" else request.GET
+    try:
+        stream_id = int(source.get("stream_id", ""))
+    except (TypeError, ValueError):
+        return HttpResponseBadRequest(_("Invalid stream"))
 
-    publisher_key = request.GET.get("publisher_key", "")
-    player_key = 'play_' + secrets.token_hex(16)
+    if request.method == "POST" and 'confirm' in request.POST:
+        player_key = request.POST.get("player_key")
+        if not _is_valid_stream_key(player_key):
+            return HttpResponseBadRequest(_("Invalid player key"))
+        stream = _fetch_stream(stream_id)
+        if stream is None:
+            return render(request, ADD_PLAYER_TEMPLATE, {
+                'error': _("API error"),
+                'stream_id': stream_id,
+                'player_key': player_key,
+            })
+        if player_key == stream.get("publisher_key"):
+            return render(request, ADD_PLAYER_TEMPLATE, {
+                'error': _("Publisher and player key must differ"),
+                'stream_id': stream_id,
+                'publisher_key': stream.get("publisher_key", ""),
+                'player_key': player_key,
+            })
+        keys = _player_keys(stream)
+        if player_key not in keys:
+            keys.append(player_key)
+        if _ok(_set_player_keys(stream_id, keys)):
+            return redirect(INDEX_ROUTE)
+        return render(request, ADD_PLAYER_TEMPLATE, {
+            'error': _("API error"),
+            'stream_id': stream_id,
+            'publisher_key': stream.get("publisher_key", ""),
+            'player_key': player_key,
+        })
+
     return render(request, ADD_PLAYER_TEMPLATE, {
-        "publisher_key": publisher_key,
-        "player_key": player_key,
-        "description": ""
+        'stream_id': stream_id,
+        'publisher_key': source.get("publisher_key", ""),
+        'player_key': 'play_' + secrets.token_hex(16),
     })
 
 
 @require_POST
 @conditional_login_required
-def delete_stream(request, publisher_key):
-    if not _is_valid_stream_key(publisher_key):
-        return HttpResponseBadRequest(_("Invalid publisher key"))
-
-    entries = _fetch_stream_entries()
-    if entries is None:
-        return HttpResponse(_("Failed to fetch streams from the SLS API."), status=502)
-    player_keys = [entry["player"] for entry in entries if entry.get("publisher") == publisher_key and entry.get("player")]
-    for play_key in player_keys:
-        code, _payload = call_api('DELETE', f'{API_STREAM_IDS_ENDPOINT}/{play_key}')
-        if code is None or not (200 <= code < 300 or code == 404):
-            return HttpResponse(_("Failed to delete stream."), status=502)
+def delete_stream(request, stream_id):
+    code, _payload = call_api('DELETE', f'{API_STREAMS_ENDPOINT}/{int(stream_id)}')
+    if code == 403:
+        return HttpResponse(
+            _("The SLS API key needs the admin permission to delete a stream."), status=502
+        )
+    if not (_ok(code) or code == 404):
+        return HttpResponse(_("Failed to delete stream."), status=502)
     return redirect(INDEX_ROUTE)
 
 
 @require_POST
 @conditional_login_required
-def delete_player(request, player_key):
-    if not _is_valid_stream_key(player_key):
+def delete_player(request, stream_id, player_key):
+    if not _is_server_key(player_key):
         return HttpResponseBadRequest(_("Invalid player key"))
 
-    code, _payload = call_api('DELETE', f'{API_STREAM_IDS_ENDPOINT}/{player_key}')
-    if code is None or not (200 <= code < 300 or code == 404):
+    stream = _fetch_stream(stream_id)
+    if stream is None:
+        return HttpResponse(_("Failed to delete player."), status=502)
+    keys = _player_keys(stream)
+    if player_key not in keys:
+        return redirect(INDEX_ROUTE)
+    keys.remove(player_key)
+    if not _ok(_set_player_keys(stream_id, keys)):
         return HttpResponse(_("Failed to delete player."), status=502)
     return redirect(INDEX_ROUTE)
+
+
+@require_POST
+@conditional_login_required
+def rotate_stats_key(request, stream_id):
+    code, payload = call_api('POST', f'{API_STREAMS_ENDPOINT}/{int(stream_id)}/rotate-stats-key')
+    if not _ok(code) or not isinstance(payload, dict) or not payload.get("stats_key"):
+        return HttpResponse(_("Failed to create a new stats key."), status=502)
+    stream = _fetch_stream(stream_id) or {}
+    return _render_stats_key(
+        request, stream_id, stream.get("publisher_key", ""), payload["stats_key"], created=False
+    )
