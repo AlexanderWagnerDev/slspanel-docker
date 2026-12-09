@@ -6,7 +6,7 @@ services:
     environment:
       - LANG=${SLS_LANG:-en}
       - TZ=${TZ:-UTC}
-      - SLS_API_URL=${SLS_API_URL:-http://sls-api-url:8789}
+      - SLS_API_URL=${SLS_API_URL:-http://sls-api-url:8080}
       - SLS_API_KEY=${SLS_API_KEY:-yourapikey}
       - SRT_PUBLISH_PORT=${SRT_PUBLISH_PORT:-4001}
       - SRT_PLAYER_PORT=${SRT_PLAYER_PORT:-4000}
@@ -14,7 +14,7 @@ services:
       - SLS_DOMAIN_IP=${SLS_DOMAIN_IP:-your-sls-domain-sls-domain-ip}
       - SLS_STATS_DOMAIN_IP=${SLS_STATS_DOMAIN_IP:-}
       - SLS_STATS_PUBLIC_DOMAIN_IP=${SLS_STATS_PUBLIC_DOMAIN_IP:-}
-      - SLS_STATS_PORT=${SLS_STATS_PORT:-8789}
+      - SLS_STATS_PORT=${SLS_STATS_PORT:-8080}
       - SLS_STATS_SCHEME=${SLS_STATS_SCHEME:-http}
       - REQUIRE_LOGIN=${REQUIRE_LOGIN:-True}
       - USERNAME=${SLS_ADMIN_USERNAME:-admin}
