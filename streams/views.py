@@ -35,7 +35,7 @@ STREAM_KEY_RE = re.compile(r'[A-Za-z0-9_.-]{1,200}')
 # and none of the characters SRT reserves inside a stream id.
 SERVER_KEY_RE = re.compile(r'[^\s/,#?&\\]{1,256}')
 # Only allow API endpoints below the fixed /api/v1/ root and reject traversal sequences.
-API_ENDPOINT_RE = re.compile(r'/api/v1/[A-Za-z0-9_./%-]*')
+API_ENDPOINT_RE = re.compile(r'/api/v1/[A-Za-z0-9_./%~-]*')
 
 
 def conditional_login_required(view_func):

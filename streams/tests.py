@@ -374,6 +374,16 @@ class InputValidationTests(TestCase):
         api.assert_called_once_with("GET", "/api/v1/stats/key%3Awith%25")
 
     @override_settings(REQUIRE_LOGIN=False)
+    def test_stats_proxy_accepts_a_key_with_a_tilde(self):
+        # quote() keeps `~` (an unreserved character), so the endpoint filter must allow it.
+        with patch("streams.views.requests.get") as get:
+            get.return_value = Mock(status_code=200, content=b"{}", json=Mock(return_value={}))
+            result = Client().get("/en/sls-stats/live~camera/")
+
+        self.assertEqual(result.status_code, 200)
+        self.assertTrue(get.call_args.args[0].endswith("/api/v1/stats/live~camera"))
+
+    @override_settings(REQUIRE_LOGIN=False)
     def test_stats_proxy_rejects_non_object_response(self):
         with patch("streams.views.call_api", return_value=(200, [1, 2])):
             result = Client().get("/en/sls-stats/live_ok/")
