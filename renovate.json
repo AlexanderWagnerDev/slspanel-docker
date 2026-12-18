@@ -11,5 +11,21 @@
     "/^maintenance\\//",
     "/^stable\\//",
     "/^feature\\//"
+  ],
+  "packageRules": [
+    {
+      "description": "Branch beta follows the beta channel of slspanel",
+      "matchBaseBranches": ["beta"],
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["alexanderwagnerdev/slspanel"],
+      "allowedVersions": "/^beta$/"
+    },
+    {
+      "description": "Branch own follows the own channel of slspanel",
+      "matchBaseBranches": ["own"],
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["alexanderwagnerdev/slspanel"],
+      "allowedVersions": "/^own$/"
+    }
   ]
 }
