@@ -23,7 +23,7 @@ Object.defineProperty(globalThis, 'navigator', {
     value: {},
 });
 
-const { copyToClipboard, loadStats } = require(scriptPath);
+const { copyToClipboard, loadStats, renderStats } = require(scriptPath);
 
 function setNavigator(value) {
     Object.defineProperty(globalThis, 'navigator', {
@@ -180,7 +180,7 @@ test('copyToClipboard uses the Clipboard API when it is available', async () => 
     assert.equal(fixture.feedback.textContent, 'Copied');
 });
 
-test('loadStats encodes player keys in the request path', () => {
+test('loadStats encodes publisher keys in the request path', () => {
     const requests = [];
     const container = { innerHTML: '' };
     global.document = {
@@ -216,15 +216,17 @@ test('loadStats encodes player keys in the request path', () => {
                 ok: true,
                 async json() {
                     return {
-                        publisher: {
-                            bitrate: 1,
-                            buffer: 0,
-                            dropped_pkts: 0,
-                            latency: 0,
-                            rtt: 1.5,
-                            uptime: 10,
-                        },
-                        status: 'ok',
+                        schema: 'stats.v1',
+                        publisher: '../logout',
+                        bitrate_kbps: 1,
+                        buffer_ms: 0,
+                        pkt_dropped_total: 0,
+                        latency_ms: 0,
+                        rtt_ms: 1.5,
+                        uptime_s: 10,
+                        players: 0,
+                        state: 'live',
+                        publisher_connected: true,
                     };
                 },
             };
@@ -234,4 +236,44 @@ test('loadStats encodes player keys in the request path', () => {
     loadStats('../logout');
 
     assert.deepEqual(requests, ['/en/sls-stats/..%2Flogout/']);
+});
+
+test('renderStats shows unknown stats.v1 values as a dash, not as zero', () => {
+    global.window = { translations: { bitrate: 'Bitrate', rtt: 'RTT' } };
+
+    const html = renderStats({
+        schema: 'stats.v1',
+        bitrate_kbps: null,
+        rtt_ms: null,
+        latency_ms: 2000,
+        buffer_ms: null,
+        pkt_dropped_total: 0,
+        uptime_s: 5,
+        players: 1,
+        state: 'live',
+        publisher_connected: true,
+    });
+
+    assert.match(html, /&ndash;/);
+    assert.match(html, /2000 ms/);
+    assert.doesNotMatch(html, /null/);
+    assert.doesNotMatch(html, /SRTLA/);
+});
+
+test('renderStats counts SRTLA links and escapes the server state', () => {
+    global.window = { translations: { srtlaLinks: 'SRTLA links' } };
+
+    const html = renderStats({
+        bitrate_kbps: 5000,
+        state: '<b>live</b>',
+        publisher_connected: true,
+        links: [
+            { link_id: 'a', state: 'active', stale: false },
+            { link_id: 'b', state: 'active', stale: true },
+        ],
+    });
+
+    assert.match(html, /SRTLA links:/);
+    assert.match(html, /1 \/ 2/);
+    assert.doesNotMatch(html, /<b>live<\/b>/);
 });

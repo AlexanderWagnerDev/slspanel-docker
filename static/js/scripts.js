@@ -87,28 +87,90 @@ function initializeStats() {
     if (statsContainers.length === 0) {
         return;
     }
-    statsContainers.forEach(container => {
-        const playerKey = container.dataset.playerKey;
-        if (playerKey) {
-            loadStats(playerKey);
-        }
-    });
-    setInterval(() => {
+    const refresh = () => {
         statsContainers.forEach(container => {
-            const playerKey = container.dataset.playerKey;
-            if (playerKey) {
-                loadStats(playerKey);
+            const publisherKey = container.dataset.publisherKey;
+            if (publisherKey) {
+                loadStats(publisherKey);
             }
         });
-    }, 1000);
+    };
+    refresh();
+    setInterval(refresh, 1000);
 }
-function loadStats(playerKey) {
-    const statsContainer = document.getElementById(`stats-${playerKey}`);
+function escapeHtml(value) {
+    return String(value)
+        .replaceAll('&', '&amp;')
+        .replaceAll('<', '&lt;')
+        .replaceAll('>', '&gt;')
+        .replaceAll('"', '&quot;')
+        .replaceAll("'", '&#39;');
+}
+function orDash(value, suffix) {
+    // stats.v1 reports unknown values as null, never as 0.
+    if (value === null || value === undefined) return '&ndash;';
+    return `${escapeHtml(value)}${suffix || ''}`;
+}
+// Renders sls-srtla `stats.v1` (GET /api/v1/stats/{publisher}, proxied by the panel).
+function renderStats(data) {
+    const translations = window.translations || {};
+    const rtt = typeof data.rtt_ms === 'number' ? data.rtt_ms.toFixed(2) : null;
+    const dropped = data.pkt_dropped_total || 0;
+    const state = typeof data.state === 'string' ? data.state : 'unknown';
+    const statusClass = state === 'live' ? 'text-success' : 'text-warning';
+    const links = Array.isArray(data.links) ? data.links : null;
+    const linksHtml = links ? `
+                        <div class="col-md-4 col-6">
+                            <p>${translations.srtlaLinks}:</p>
+                            <strong>${links.filter(l => l && l.state !== 'gone' && !l.stale).length} / ${links.length}</strong>
+                        </div>` : '';
+    return `
+                <div class="mt-2 p-2 bg-dark bg-opacity-50 rounded">
+                    <h6 class="mb-2">${translations.streamStatistics}</h6>
+                    <div class="row g-2">
+                        <div class="col-md-4 col-6">
+                            <p>${translations.bitrate}:</p>
+                            <strong>${orDash(data.bitrate_kbps, ' kbps')}</strong>
+                        </div>
+                        <div class="col-md-4 col-6">
+                            <p>${translations.latency}:</p>
+                            <strong>${orDash(data.latency_ms, ' ms')}</strong>
+                        </div>
+                        <div class="col-md-4 col-6">
+                            <p>${translations.rtt}:</p>
+                            <strong>${orDash(rtt, ' ms')}</strong>
+                        </div>
+                        <div class="col-md-4 col-6">
+                            <p>${translations.buffer}:</p>
+                            <strong>${orDash(data.buffer_ms, ' ms')}</strong>
+                        </div>
+                        <div class="col-md-4 col-6">
+                            <p>${translations.droppedPackets}:</p>
+                            <strong class="${dropped > 0 ? 'text-warning' : ''}">${escapeHtml(dropped)}</strong>
+                        </div>
+                        <div class="col-md-4 col-6">
+                            <p>${translations.uptime}:</p>
+                            <strong>${formatUptime(data.uptime_s || 0)}</strong>
+                        </div>
+                        <div class="col-md-4 col-6">
+                            <p>${translations.connectedPlayers}:</p>
+                            <strong>${orDash(data.players)}</strong>
+                        </div>${linksHtml}
+                        <div class="col-12 mt-2">
+                            <p>${translations.status}:</p>
+                            <span class="${statusClass} fw-bold"> ${escapeHtml(state.toUpperCase())}</span>
+                        </div>
+                    </div>
+                </div>
+            `;
+}
+function loadStats(publisherKey) {
+    const statsContainer = document.getElementById(`stats-${publisherKey}`);
     if (!statsContainer) {
         return;
     }
     const langCode = document.documentElement.lang || 'en';
-    const url = `/${langCode}/sls-stats/${encodeURIComponent(playerKey)}/`;
+    const url = `/${langCode}/sls-stats/${encodeURIComponent(publisherKey)}/`;
     fetch(url)
         .then(response => {
             if (!response.ok) {
@@ -117,62 +179,18 @@ function loadStats(playerKey) {
             return response.json();
         })
         .then(data => {
+            const translations = window.translations || {};
             if (data.error) {
-                statsContainer.innerHTML = `<p class="text-danger">${data.error}</p>`;
+                statsContainer.innerHTML = `<p class="text-danger">${escapeHtml(data.error)}</p>`;
                 return;
             }
-            const publisher = data.publisher || {};
-            if (!data.publisher || Object.keys(publisher).length === 0) {
-                const translations = window.translations || {};
+            if (!data.publisher_connected) {
                 statsContainer.innerHTML = `<p class="text-muted"><em>${translations.statsNotAvailable}</em></p>`;
                 return;
             }
-            const bitrate = publisher.bitrate || 0;
-            const buffer = publisher.buffer || 0;
-            const droppedPkts = publisher.dropped_pkts || 0;
-            const latency = publisher.latency || 0;
-            const rtt = publisher.rtt ? publisher.rtt.toFixed(2) : '0.00';
-            const uptime = formatUptime(publisher.uptime || 0);
-            const status = data.status || 'unknown';
-            const statusClass = status === 'ok' ? 'text-success' : 'text-warning';
-            const translations = window.translations || {};
-            statsContainer.innerHTML = `
-                <div class="mt-2 p-2 bg-dark bg-opacity-50 rounded">
-                    <h6 class="mb-2">${translations.streamStatistics}</h6>
-                    <div class="row g-2">
-                        <div class="col-md-4 col-6">
-                            <p>${translations.bitrate}:</p>
-                            <strong>${bitrate} kbps</strong>
-                        </div>
-                        <div class="col-md-4 col-6">
-                            <p>${translations.latency}:</p>
-                            <strong>${latency} ms</strong>
-                        </div>
-                        <div class="col-md-4 col-6">
-                            <p>${translations.rtt}:</p>
-                            <strong>${rtt} ms</strong>
-                        </div>
-                        <div class="col-md-4 col-6">
-                            <p>${translations.buffer}:</p>
-                            <strong>${buffer} ms</strong>
-                        </div>
-                        <div class="col-md-4 col-6">
-                            <p>${translations.droppedPackets}:</p>
-                            <strong class="${droppedPkts > 0 ? 'text-warning' : ''}">${droppedPkts}</strong>
-                        </div>
-                        <div class="col-md-4 col-6">
-                            <p>${translations.uptime}:</p>
-                            <strong>${uptime}</strong>
-                        </div>
-                        <div class="col-12 mt-2">
-                            <p>${translations.status}:</p>
-                            <span class="${statusClass} fw-bold"> ${status.toUpperCase()}</span>
-                        </div>
-                    </div>
-                </div>
-            `;
+            statsContainer.innerHTML = renderStats(data);
         })
-        .catch(error => {
+        .catch(() => {
             statsContainer.innerHTML = `<p><em>${window.translations.statsNotAvailable}</em></p>`;
         });
 }
@@ -187,5 +205,5 @@ function formatUptime(seconds) {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { copyToClipboard, copyToClipboardFallback, loadStats, formatUptime };
+    module.exports = { copyToClipboard, copyToClipboardFallback, loadStats, renderStats, formatUptime };
 }

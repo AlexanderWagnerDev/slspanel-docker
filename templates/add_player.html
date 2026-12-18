@@ -4,15 +4,14 @@
 
 {% block content %}
 <h1>{% trans "Add Player to Stream" %}</h1>
+{% if publisher_key %}<p class="blur-text">{{ publisher_key }}</p>{% endif %}
 <form method="post">
     {% csrf_token %}
-    <input type="hidden" id="publisher_key" name="publisher_key" value="{{ publisher_key|default:'' }}" required>
+    <input type="hidden" id="stream_id" name="stream_id" value="{{ stream_id|default:'' }}" required>
+    <input type="hidden" id="publisher_key" name="publisher_key" value="{{ publisher_key|default:'' }}">
 
     <label for="player_key">{% trans "Player Key" %}</label>
     <input type="text" id="player_key" name="player_key" value="{{ player_key|default:'' }}" required>
-
-    <label for="description">{% trans "Description" %}</label>
-    <input type="text" id="description" name="description" value="{{ description|default:'' }}">
 
     {% if error %}
     <div class="alert alert-danger">{{ error }}</div>
