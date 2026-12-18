@@ -1,6 +1,6 @@
 services:
   slspanel:
-    image: alexanderwagnerdev/slspanel:latest
+    image: alexanderwagnerdev/slspanel:own
     container_name: slspanel
     restart: always
     environment:
