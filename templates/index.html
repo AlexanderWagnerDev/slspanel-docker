@@ -61,7 +61,7 @@
                         <span class="copy-feedback"></span><br><br>
                 <h5>{% trans 'Statistics' %}</h5>
                 <strong>{% trans "Stats URL" %}:</strong>
-                <span class="text-break">{{ stats_base_url }}?key=sk_&hellip;{% if stream.stats_key_hint %}{{ stream.stats_key_hint }}{% endif %}</span><br>
+                <span class="text-break">{{ stats_base_url }}?key=&hellip;</span>{% if stream.stats_key_hint %} <small class="text-muted">({% trans "Stats key hint" %}: {{ stream.stats_key_hint }})</small>{% endif %}<br>
                 <small class="text-muted">{% trans "The stats key is shown only once. Create a new one to get a full stats URL; the old key stops working." %}</small>
                 <form method="post" action="{% url 'streams:rotate_stats_key' stream.id %}" class="mt-2">
                     {% csrf_token %}
