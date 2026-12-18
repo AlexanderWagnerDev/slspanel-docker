@@ -24,12 +24,12 @@ A modern web-based control panel for [sls-srtla](https://github.com/AlexanderWag
 
 ### sls-srtla
 
-The panel talks to the sls-srtla REST API (`/api/v1`). The classic SLS endpoints (`/api/stream-ids`, `/stats/{player}`) are no longer used, so the panel does not work against the old srt-live-server.
+The panel talks to the sls-srtla v0.1.0 REST API (`/api/v1`). The classic SLS endpoints (`/api/stream-ids`, `/stats/{player}`) are no longer used, so the panel does not work against the old srt-live-server.
 
-- `SLS_API_URL` is the sls-srtla HTTP API, port `8080` by default.
+- `SLS_API_URL` is the sls-srtla HTTP API, port `8080` by default. If the server publishes port `8789` on the host, use that port for host access; `SLS_STATS_PORT` must match the public stats URL.
 - `SLS_API_KEY` is an sls-srtla API key. The first start of sls-srtla prints an admin key once; a dedicated key can be created with `POST /api/v1/api-keys` (`{"name":"panel","permissions":"admin"}`).
 - Live statistics are read by the panel through `GET /api/v1/stats/{publisher}` with the API key.
-- The public stats URL for NOALBS needs the per-stream stats key (`/stats?key=sk_…`). sls-srtla returns that key only once, so the panel shows it after **Create Stream** and after **New Stats Key** (which replaces the old key). Append `&slsstats` for NOALBS' `SrtLiveServer` type or `&openirlstats` for its `OpenIRL` type.
+- The public stats URL for NOALBS accepts a stream or player stats key (`/stats?key=sts_…`). sls-srtla returns each stats key only once; the panel shows the stream's key after **Create Stream** and after **New Stats Key** (which replaces the old key). Append `&slsstats` for NOALBS' `SrtLiveServer` type (publisher name `live`) or `&openirlstats` for its `OpenIRL` type (no publisher name). Existing stats keys remain valid; player keys are also accepted by default.
 - Player descriptions do not exist in sls-srtla; the description belongs to the stream.
 
 ### Installation with Docker Compose (Recommended)
@@ -180,12 +180,12 @@ Ein modernes webbasiertes Control Panel für [sls-srtla](https://github.com/Alex
 
 ### sls-srtla
 
-Das Panel spricht mit der REST-API von sls-srtla (`/api/v1`). Die klassischen SLS-Endpunkte (`/api/stream-ids`, `/stats/{player}`) werden nicht mehr verwendet; mit dem alten srt-live-server funktioniert das Panel daher nicht.
+Das Panel spricht mit der REST-API von sls-srtla v0.1.0 (`/api/v1`). Die klassischen SLS-Endpunkte (`/api/stream-ids`, `/stats/{player}`) werden nicht mehr verwendet; mit dem alten srt-live-server funktioniert das Panel daher nicht.
 
-- `SLS_API_URL` ist die HTTP-API von sls-srtla, standardmäßig Port `8080`.
+- `SLS_API_URL` ist die HTTP-API von sls-srtla, standardmäßig Port `8080`. Wenn der Server auf dem Host Port `8789` veröffentlicht, verwende diesen für den Hostzugriff; `SLS_STATS_PORT` muss zum öffentlichen Stats-Port passen.
 - `SLS_API_KEY` ist ein sls-srtla API-Key. Der erste Start von sls-srtla gibt einmalig einen Admin-Key aus; ein eigener Key lässt sich mit `POST /api/v1/api-keys` (`{"name":"panel","permissions":"admin"}`) anlegen.
 - Live-Statistiken liest das Panel über `GET /api/v1/stats/{publisher}` mit dem API-Key.
-- Die öffentliche Stats-URL für NOALBS benötigt den Stats-Key des Streams (`/stats?key=sk_…`). sls-srtla gibt diesen Key nur einmal zurück; das Panel zeigt ihn daher nach **Stream erstellen** und nach **Neuer Stats-Key** an (der alte Key wird dabei ersetzt). Für NOALBS `&slsstats` (Typ `SrtLiveServer`) oder `&openirlstats` (Typ `OpenIRL`) anhängen.
+- Die öffentliche Stats-URL für NOALBS akzeptiert einen Stats-Key des Streams oder Players (`/stats?key=sts_…`). sls-srtla gibt jeden Stats-Key nur einmal zurück; das Panel zeigt den Key des Streams nach **Stream erstellen** und nach **Neuer Stats-Key** an (der alte Key wird dabei ersetzt). Für NOALBS `&slsstats` (Typ `SrtLiveServer`, Publisher-Name `live`) oder `&openirlstats` (Typ `OpenIRL`, ohne Publisher-Name) anhängen. Vorhandene Stats-Keys bleiben gültig; Player-Keys werden standardmäßig ebenfalls akzeptiert.
 - Player-Beschreibungen gibt es in sls-srtla nicht; die Beschreibung gehört zum Stream.
 
 ### Installation mit Docker Compose (Empfohlen)

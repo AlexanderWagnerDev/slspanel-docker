@@ -204,3 +204,9 @@ msgstr "Username"
 
 msgid "Toggle stream details"
 msgstr "Toggle stream details"
+
+msgid "Stats key hint"
+msgstr "Stats key hint"
+
+msgid "NOALBS publisher name"
+msgstr "NOALBS publisher name"

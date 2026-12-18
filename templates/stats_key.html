@@ -34,6 +34,7 @@
         {{ stats_url_sls }}
     </button>
     <span class="copy-feedback"></span><br>
+    <small class="text-muted">{% trans "NOALBS publisher name" %}: <code>live</code></small><br>
     <strong>{% trans "Stats URL (OpenIRL / NOALBS OpenIRL)" %}:</strong>
     <button type="button" class="copy-button blur-text" data-url="{{ stats_url_openirl }}"
           onclick="copyToClipboard(this)" onkeyup="if(event.key==='Enter') copyToClipboard(this)">

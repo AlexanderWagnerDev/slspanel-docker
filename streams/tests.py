@@ -220,8 +220,8 @@ class IndexTemplateTests(TestCase):
 
         content = response.content.decode()
         self.assertEqual(response.status_code, 200)
-        self.assertIn("https://stats.example:8080/stats?key=sk_", content)
-        self.assertIn("7f3a", content)
+        self.assertIn("https://stats.example:8080/stats?key=&hellip;", content)
+        self.assertIn("Stats key hint: 7f3a", content)
         self.assertNotIn("https://stream.example:8080/stats", content)
         self.assertIn("srt://stream.example:4001?streamid=pub", content)
         self.assertIn("srtla://stream.example:5000?streamid=pub", content)
@@ -418,7 +418,7 @@ class InputValidationTests(TestCase):
 
     @override_settings(REQUIRE_LOGIN=False)
     def test_create_stream_posts_a_v1_stream_and_shows_the_stats_key_once(self):
-        created = {"id": 3, "publisher_key": "live_ok", "stats_key": "sk_secret", "player_keys": ["play_ok"]}
+        created = {"id": 3, "publisher_key": "live_ok", "stats_key": "sts_secret", "player_keys": ["play_ok"]}
         fake, calls = _api({("POST", "/api/v1/streams"): (201, created)})
         with patch("streams.views.call_api", side_effect=fake):
             response = Client().post(
@@ -431,8 +431,8 @@ class InputValidationTests(TestCase):
             calls[0][2],
             {"publisher_key": "live_ok", "player_keys": ["play_ok"], "name": "Cam 1", "description": "Cam 1"},
         )
-        self.assertContains(response, "stats?key=sk_secret&amp;slsstats")
-        self.assertContains(response, "stats?key=sk_secret&amp;openirlstats")
+        self.assertContains(response, "stats?key=sts_secret&amp;slsstats")
+        self.assertContains(response, "stats?key=sts_secret&amp;openirlstats")
 
     @override_settings(REQUIRE_LOGIN=False)
     def test_create_stream_reports_a_duplicate_publisher_key(self):
@@ -536,14 +536,14 @@ class InputValidationTests(TestCase):
     @override_settings(REQUIRE_LOGIN=False)
     def test_rotate_stats_key_shows_the_new_key(self):
         fake, _calls = _api({
-            ("POST", "/api/v1/streams/7/rotate-stats-key"): (200, {"id": 7, "stats_key": "sk_new"}),
+            ("POST", "/api/v1/streams/7/rotate-stats-key"): (200, {"id": 7, "stats_key": "sts_new_key"}),
             ("GET", "/api/v1/streams/7"): (200, STREAM),
         })
         with patch("streams.views.call_api", side_effect=fake):
             response = Client().post("/en/rotate-stats-key/7/")
 
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "stats?key=sk_new")
+        self.assertContains(response, "stats?key=sts_new_key")
 
     @override_settings(REQUIRE_LOGIN=False)
     def test_stats_rejects_traversal_like_publisher_key(self):
