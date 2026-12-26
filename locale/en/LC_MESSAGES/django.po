@@ -190,8 +190,14 @@ msgstr "Invalid credentials"
 msgid "Invalid player key"
 msgstr "Invalid player key"
 
-msgid "Invalid stream key"
-msgstr "Invalid stream key"
+msgid "Invalid publisher key. Use 1–200 characters containing only letters, numbers, underscores, hyphens or dots. Slashes and consecutive dots are not allowed."
+msgstr "Invalid publisher key. Use 1–200 characters containing only letters, numbers, underscores, hyphens or dots. Slashes and consecutive dots are not allowed."
+
+msgid "Invalid player key. Use 1–200 characters containing only letters, numbers, underscores, hyphens or dots. Slashes and consecutive dots are not allowed."
+msgstr "Invalid player key. Use 1–200 characters containing only letters, numbers, underscores, hyphens or dots. Slashes and consecutive dots are not allowed."
+
+msgid "Allowed characters: A–Z, a–z, 0–9, underscore (_), hyphen (-) and dot (.). Maximum 200 characters. Slashes and consecutive dots are not allowed."
+msgstr "Allowed characters: A–Z, a–z, 0–9, underscore (_), hyphen (-) and dot (.). Maximum 200 characters. Slashes and consecutive dots are not allowed."
 
 msgid "Login"
 msgstr "Login"

@@ -27,6 +27,14 @@ ADD_PLAYER_TEMPLATE = 'add_player.html'
 STATS_KEY_TEMPLATE = 'stats_key.html'
 # Translated where it is shown; the .po files carry the msgid.
 API_ERROR = "API error"
+INVALID_PUBLISHER_KEY_ERROR = (
+    "Invalid publisher key. Use 1–200 characters containing only letters, numbers, "
+    "underscores, hyphens or dots. Slashes and consecutive dots are not allowed."
+)
+INVALID_PLAYER_KEY_ERROR = (
+    "Invalid player key. Use 1–200 characters containing only letters, numbers, "
+    "underscores, hyphens or dots. Slashes and consecutive dots are not allowed."
+)
 
 # Keys created through the panel are restricted to a conservative character set.
 STREAM_KEY_RE = re.compile(r'[A-Za-z0-9_.-]{1,200}')
@@ -256,8 +264,10 @@ def _new_stream_payload(post):
     """The POST /api/v1/streams body for the create form, or an error message."""
     publisher_key = post.get("publisher") or 'live_' + secrets.token_hex(16)
     player_key = post.get("player") or 'play_' + secrets.token_hex(16)
-    if not (_is_valid_stream_key(publisher_key) and _is_valid_stream_key(player_key)):
-        return None, _("Invalid stream key")
+    if not _is_valid_stream_key(publisher_key):
+        return None, _(INVALID_PUBLISHER_KEY_ERROR)
+    if not _is_valid_stream_key(player_key):
+        return None, _(INVALID_PLAYER_KEY_ERROR)
     if publisher_key == player_key:
         return None, _("Publisher and player key must differ")
     data = {"publisher_key": publisher_key, "player_keys": [player_key]}
@@ -303,7 +313,7 @@ def add_player(request):
     if request.method == "POST" and 'confirm' in request.POST:
         player_key = request.POST.get("player_key")
         if not _is_valid_stream_key(player_key):
-            return HttpResponseBadRequest(_("Invalid player key"))
+            return HttpResponseBadRequest(_(INVALID_PLAYER_KEY_ERROR))
         stream = _fetch_stream(stream_id)
         if stream is None:
             return render(request, ADD_PLAYER_TEMPLATE, {
