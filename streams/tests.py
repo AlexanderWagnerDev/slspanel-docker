@@ -1,4 +1,6 @@
 import os
+import re
+from pathlib import Path
 from unittest.mock import Mock, patch
 
 import requests
@@ -561,7 +563,7 @@ class InputValidationTests(TestCase):
             )
 
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "Invalid stream key")
+        self.assertContains(response, "Invalid publisher key.")
 
     @override_settings(REQUIRE_LOGIN=False)
     def test_add_player_rejects_traversal_like_player_key(self):
@@ -595,3 +597,147 @@ class InputValidationTests(TestCase):
 
         self.assertIsNone(code)
         self.assertEqual(payload, {})
+
+
+VALID_KEYS = (
+    "abcXYZ0123", "live_stream1", "group-stream1", "group.stream1",
+    "srt-handy_live_123456", "a.b-c_D9", "a", "k" * 200,
+)
+INVALID_KEYS = (
+    "live/stream1", "group/stream1", "../stream", "group..stream", "live stream1",
+    "live\\stream1", "live\nstream1", "stream\n", "stream\r\n", "live\tstream",
+    "live%2Fstream", "live%2fstream", "live%252Fstream", "live\u2215stream", "live\uff0fstream",
+    "key?x", "key#x", "key&x", "key,x", "key:x", "k\u00e4y", "k" * 201,
+)
+# Keys the server may already hold but the panel would not create.
+IMPORTED_KEY = "imported:key+1"
+
+
+@override_settings(REQUIRE_LOGIN=False, LANGUAGE_CODE="en")
+class StreamKeyInputTests(TestCase):
+    """Rules, messages and form guidance for newly created keys (issue #102)."""
+
+    def _create(self, publisher, player):
+        created = {"id": 3, "publisher_key": publisher, "stats_key": "sts_secret"}
+        fake, calls = _api({("POST", "/api/v1/streams"): (201, created)})
+        with patch("streams.views.call_api", side_effect=fake):
+            response = Client().post("/en/create-stream/", {"publisher": publisher, "player": player})
+        return response, calls
+
+    def _add_player(self, player_key, stream=STREAM):
+        fake, calls = _api({
+            ("GET", "/api/v1/streams/7"): (200, stream),
+            ("POST", "/api/v1/streams/7/players"): (200, {}),
+        })
+        with patch("streams.views.call_api", side_effect=fake):
+            response = Client().post(
+                "/en/add-player/", {"stream_id": "7", "player_key": player_key, "confirm": ""}
+            )
+        return response, calls
+
+    def test_valid_keys_are_accepted(self):
+        for key in VALID_KEYS:
+            with self.subTest(key=key):
+                self.assertTrue(views._is_valid_stream_key(key))
+
+    def test_invalid_keys_are_rejected(self):
+        for key in (*INVALID_KEYS, "", None):
+            with self.subTest(key=key):
+                self.assertFalse(views._is_valid_stream_key(key))
+
+    def test_create_stream_forwards_valid_keys_unchanged(self):
+        for key in VALID_KEYS:
+            with self.subTest(key=key):
+                response, calls = self._create(key, "play_ok")
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(calls[0][2], {"publisher_key": key, "player_keys": ["play_ok"]})
+                response, calls = self._create("live_ok", key)
+                self.assertEqual(calls[0][2], {"publisher_key": "live_ok", "player_keys": [key]})
+
+    def test_create_stream_names_the_invalid_publisher_key_without_an_api_call(self):
+        for key in INVALID_KEYS:
+            with self.subTest(key=key):
+                response, calls = self._create(key, "play_ok")
+                self.assertContains(response, views.INVALID_PUBLISHER_KEY_ERROR)
+                self.assertNotContains(response, "Invalid player key.")
+                self.assertEqual(calls, [])
+
+    def test_create_stream_names_the_invalid_player_key_without_an_api_call(self):
+        for key in INVALID_KEYS:
+            with self.subTest(key=key):
+                response, calls = self._create("live_ok", key)
+                self.assertContains(response, views.INVALID_PLAYER_KEY_ERROR)
+                self.assertNotContains(response, "Invalid publisher key.")
+                self.assertEqual(calls, [])
+
+    def test_create_stream_still_generates_omitted_keys(self):
+        _response, calls = self._create("", "")
+        self.assertRegex(calls[0][2]["publisher_key"], r"\Alive_[0-9a-f]{32}\Z")
+        self.assertRegex(calls[0][2]["player_keys"][0], r"\Aplay_[0-9a-f]{32}\Z")
+
+    def test_add_player_accepts_a_valid_key(self):
+        for key in VALID_KEYS:
+            with self.subTest(key=key):
+                response, calls = self._add_player(key)
+                self.assertEqual(response.status_code, 302)
+                self.assertEqual(calls[-1][2], {"player_keys": ["play", key]})
+
+    def test_add_player_rejects_an_invalid_key_without_an_api_call(self):
+        for key in (*INVALID_KEYS, ""):
+            with self.subTest(key=key):
+                response, calls = self._add_player(key)
+                self.assertContains(response, views.INVALID_PLAYER_KEY_ERROR, status_code=400)
+                self.assertEqual(calls, [])
+
+    def test_add_player_still_rejects_the_publisher_key(self):
+        response, calls = self._add_player("pub")
+        self.assertContains(response, "Publisher and player key must differ")
+        self.assertEqual([call[0] for call in calls], ["GET"])
+
+    def test_imported_server_keys_are_kept_and_deletable(self):
+        stream = dict(STREAM, player_keys=[IMPORTED_KEY])
+        _response, calls = self._add_player("play_new", stream)
+        self.assertEqual(calls[-1][2], {"player_keys": [IMPORTED_KEY, "play_new"]})
+
+        fake, calls = _api({
+            ("GET", "/api/v1/streams/7"): (200, stream),
+            ("POST", "/api/v1/streams/7/players"): (200, {}),
+        })
+        with patch("streams.views.call_api", side_effect=fake):
+            response = Client().post(f"/en/delete-player/7/{IMPORTED_KEY}/")
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(calls[-1][2], {"player_keys": []})
+
+    def _assert_guidance(self, content, field):
+        self.assertIn(f'aria-describedby="{field}_help"', content)
+        self.assertIn(f'<div id="{field}_help" class="form-text">Allowed characters:', content)
+
+    def test_forms_describe_and_constrain_the_key_fields(self):
+        client = Client()
+        for url, fields in (
+            ("/en/create-stream/", ("publisher", "player")),
+            ("/en/add-player/?stream_id=7", ("player_key",)),
+        ):
+            with self.subTest(url=url):
+                content = client.get(url).content.decode()
+                for field in fields:
+                    self._assert_guidance(content, field)
+                self.assertEqual(content.count('maxlength="200"'), len(fields))
+                patterns = re.findall(r'pattern="([^"]+)"', content)
+                self.assertEqual(len(patterns), len(fields))
+                # The browser rule must agree with the binding server rule.
+                for pattern in patterns:
+                    for key in (*VALID_KEYS, *INVALID_KEYS[:-1]):
+                        self.assertEqual(
+                            bool(re.fullmatch(pattern, key)), views._is_valid_stream_key(key), key
+                        )
+
+    def test_new_texts_are_translated_in_both_catalogs(self):
+        root = Path(views.__file__).resolve().parent.parent
+        hint_template = (root / "templates" / "stream_key_hint.html").read_text(encoding="utf-8")
+        hint = re.search(r'trans "([^"]+)"', hint_template).group(1)
+        for language in ("de", "en"):
+            catalog = (root / "locale" / language / "LC_MESSAGES" / "django.po").read_text(encoding="utf-8")
+            for msgid in (views.INVALID_PUBLISHER_KEY_ERROR, views.INVALID_PLAYER_KEY_ERROR, hint):
+                with self.subTest(language=language, msgid=msgid):
+                    self.assertRegex(catalog, f'msgid "{re.escape(msgid)}"\nmsgstr "[^"]+"')

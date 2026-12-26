@@ -9,11 +9,15 @@
         {% csrf_token %}
         <div class="mb-4">
             <label for="publisher" class="form-label fw-bold">{% trans "Publisher Key" %}</label>
-            <input type="text" class="form-control form-control-lg" id="publisher" name="publisher" required>
+            <input type="text" class="form-control form-control-lg" id="publisher" name="publisher" required
+                   aria-describedby="publisher_help" {% include "stream_key_attrs.html" %}>
+            {% include "stream_key_hint.html" with hint_id="publisher_help" %}
         </div>
         <div class="mb-4">
             <label for="player" class="form-label fw-bold">{% trans "Player Key" %}</label>
-            <input type="text" class="form-control form-control-lg" id="player" name="player" required>
+            <input type="text" class="form-control form-control-lg" id="player" name="player" required
+                   aria-describedby="player_help" {% include "stream_key_attrs.html" %}>
+            {% include "stream_key_hint.html" with hint_id="player_help" %}
         </div>
         <div class="mb-4">
             <label for="description" class="form-label fw-bold">{% trans "Description" %}</label>

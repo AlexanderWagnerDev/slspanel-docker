@@ -32,6 +32,25 @@ The panel talks to the sls-srtla v0.1.0 REST API (`/api/v1`). The classic SLS en
 - The public stats URL for NOALBS accepts a stream or player stats key (`/stats?key=sts_…`). sls-srtla returns each stats key only once; the panel shows the stream's key after **Create Stream** and after **New Stats Key** (which replaces the old key). Append `&slsstats` for NOALBS' `SrtLiveServer` type (publisher name `live`) or `&openirlstats` for its `OpenIRL` type (no publisher name). Existing stats keys remain valid; player keys are also accepted by default.
 - Player descriptions do not exist in sls-srtla; the description belongs to the stream.
 
+### Stream keys
+
+Keys created in the panel (publisher and player keys) may contain:
+
+- 1–200 characters
+- letters `A–Z` and `a–z`, numbers `0–9`
+- underscore (`_`), hyphen (`-`) and dot (`.`), but no consecutive dots (`..`)
+
+Slashes (`/`), backslashes, spaces and line breaks are not allowed. sls-srtla uses single-token stream keys instead of the path-based stream IDs (`group/stream`) of the classic SRT Live Server. This is not a limitation of the SRT protocol itself, but a deliberate design decision of the sls-srtla backend and a validation rule of the panel.
+
+Use an underscore, hyphen or dot where you would have used a slash, for example `group_stream1`, `group-stream1` or `group.stream1`:
+
+```
+Old path-based stream ID: srt-handy/live_123456
+Supported stream key:    srt-handy_live_123456
+```
+
+The panel never rewrites a key you enter. Keys that already exist on the server, for example imported ones, are not changed.
+
 ### Installation with Docker Compose (Recommended)
 
 1. Clone the repository:
@@ -187,6 +206,25 @@ Das Panel spricht mit der REST-API von sls-srtla v0.1.0 (`/api/v1`). Die klassis
 - Live-Statistiken liest das Panel über `GET /api/v1/stats/{publisher}` mit dem API-Key.
 - Die öffentliche Stats-URL für NOALBS akzeptiert einen Stats-Key des Streams oder Players (`/stats?key=sts_…`). sls-srtla gibt jeden Stats-Key nur einmal zurück; das Panel zeigt den Key des Streams nach **Stream erstellen** und nach **Neuer Stats-Key** an (der alte Key wird dabei ersetzt). Für NOALBS `&slsstats` (Typ `SrtLiveServer`, Publisher-Name `live`) oder `&openirlstats` (Typ `OpenIRL`, ohne Publisher-Name) anhängen. Vorhandene Stats-Keys bleiben gültig; Player-Keys werden standardmäßig ebenfalls akzeptiert.
 - Player-Beschreibungen gibt es in sls-srtla nicht; die Beschreibung gehört zum Stream.
+
+### Stream-Keys
+
+Im Panel erstellte Keys (Publisher- und Player-Keys) dürfen enthalten:
+
+- 1–200 Zeichen
+- Buchstaben `A–Z` und `a–z`, Zahlen `0–9`
+- Unterstrich (`_`), Bindestrich (`-`) und Punkt (`.`), aber keine aufeinanderfolgenden Punkte (`..`)
+
+Schrägstriche (`/`), Backslashes, Leerzeichen und Zeilenumbrüche sind nicht erlaubt. sls-srtla verwendet einzelne Stream-Key-Tokens anstelle der pfadbasierten Stream-IDs (`group/stream`) des klassischen SRT Live Servers. Das ist keine Einschränkung des SRT-Protokolls an sich, sondern eine bewusste Designentscheidung des sls-srtla-Backends und eine Validierungsregel des Panels.
+
+Verwende statt eines Schrägstrichs einen Unterstrich, Bindestrich oder Punkt, zum Beispiel `group_stream1`, `group-stream1` oder `group.stream1`:
+
+```
+Alte pfadbasierte Stream-ID: srt-handy/live_123456
+Unterstützter Stream-Key:    srt-handy_live_123456
+```
+
+Das Panel schreibt eingegebene Keys nie um. Bereits auf dem Server vorhandene, zum Beispiel importierte Keys werden nicht verändert.
 
 ### Installation mit Docker Compose (Empfohlen)
 
