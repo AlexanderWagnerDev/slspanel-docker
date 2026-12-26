@@ -3,7 +3,7 @@
 Notable changes to SLSPanel. Releases up to 0.0.21 are also described on the
 [releases page](https://github.com/AlexanderWagnerDev/slspanel-docker/releases).
 
-## 0.0.22 - Unreleased
+## 0.1.0 - Unreleased
 
 ### Breaking changes
 
