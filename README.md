@@ -155,6 +155,10 @@ environment:
 docker compose logs -f slspanel
 ```
 
+## 📋 Changelog
+
+See [CHANGELOG.md](CHANGELOG.md).
+
 ## 📝 License
 
 This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
@@ -328,6 +332,10 @@ environment:
 ```bash
 docker compose logs -f slspanel
 ```
+
+## 📋 Änderungsprotokoll
+
+Siehe [CHANGELOG.md](CHANGELOG.md) (Englisch).
 
 ## 📝 Lizenz
 
