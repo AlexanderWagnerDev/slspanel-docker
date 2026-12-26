@@ -11,7 +11,9 @@
     <input type="hidden" id="publisher_key" name="publisher_key" value="{{ publisher_key|default:'' }}">
 
     <label for="player_key">{% trans "Player Key" %}</label>
-    <input type="text" id="player_key" name="player_key" value="{{ player_key|default:'' }}" required>
+    <input type="text" id="player_key" name="player_key" value="{{ player_key|default:'' }}" required
+           aria-describedby="player_key_help" {% include "stream_key_attrs.html" %}>
+    {% include "stream_key_hint.html" with hint_id="player_key_help" %}
 
     {% if error %}
     <div class="alert alert-danger">{{ error }}</div>
