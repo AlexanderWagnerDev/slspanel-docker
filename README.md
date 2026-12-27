@@ -51,6 +51,8 @@ Supported stream key:    srt-handy_live_123456
 
 When `/api/v1/server` reports legacy publisher aliases as supported and enabled, the panel can add path-based publisher aliases during stream creation (one per line, at most 20) or to an existing stream. Alias path segments use the same characters as new stream keys, with at most 256 characters per alias. Empty or dot segments, consecutive dots, percent encoding, backslashes, whitespace and wildcards are rejected. Normal publisher and player key validation is unchanged. Existing aliases are shown only by their non-reversible hint and creation date and are deleted by numeric alias ID; full aliases and hashes are not displayed. Older or disabled backends keep the normal stream and player workflows without alias controls.
 
+When `/api/v1/server` reports `capabilities.legacy_stats` as supported and enabled with mode `openirl_1_5` or `openirl_1_0`, the stream index and stats-key pages also show mode-specific legacy stats URLs next to the recommended modern authenticated URLs. The backend default is `disabled`, so older, disabled or unknown backends show no legacy URLs. The legacy stats URLs point to the backend's opt-in unauthenticated compatibility endpoints; keep them firewalled or behind a trusted proxy.
+
 Imported player keys containing slashes are also preserved. The panel displays the original key, percent-encodes it in SRT player URLs, and deletes it through a POST form using the numeric stream ID.
 
 The panel never rewrites a key you enter. Keys that already exist on the server, for example imported ones, are not changed.
@@ -229,6 +231,8 @@ Unterstützter Stream-Key:    srt-handy_live_123456
 ```
 
 Wenn `/api/v1/server` Legacy-Publisher-Aliase als unterstützt und aktiviert meldet, kann das Panel pfadbasierte Publisher-Aliase beim Erstellen eines Streams (einer pro Zeile, höchstens 20) oder zu einem bestehenden Stream hinzufügen. Alias-Pfadsegmente verwenden dieselben Zeichen wie neue Stream-Keys, mit höchstens 256 Zeichen pro Alias. Leere Segmente oder Punktsegmente, aufeinanderfolgende Punkte, Prozentkodierung, Backslashes, Leerräume und Platzhalter werden abgelehnt. Die normale Validierung von Publisher- und Player-Keys bleibt unverändert. Bestehende Aliase werden nur mit ihrem nicht umkehrbaren Hinweis und Erstellungsdatum angezeigt und über die numerische Alias-ID gelöscht; vollständige Aliase und Hashes werden nicht angezeigt. Bei älteren oder deaktivierten Backends funktionieren Streams und Player ohne Alias-Steuerelemente wie bisher.
+
+Wenn `/api/v1/server` `capabilities.legacy_stats` als unterstützt und aktiviert mit Modus `openirl_1_5` oder `openirl_1_0` meldet, zeigen Stream-Index und Stats-Key-Seiten zusätzlich modusabhängige Legacy-Statistik-URLs neben den empfohlenen modernen authentifizierten URLs. Der Backend-Standard ist `disabled`; ältere, deaktivierte oder unbekannte Backends zeigen daher keine Legacy-URLs. Die Legacy-Statistik-URLs verweisen auf die opt-in-unauthentifizierten Kompatibilitätsendpunkte des Backends; halte sie hinter Firewall oder einem vertrauenswürdigen Proxy.
 
 Importierte Player-Keys mit Schrägstrichen bleiben ebenfalls erhalten. Das Panel zeigt den ursprünglichen Key an, kodiert ihn in SRT-Player-URLs per Prozentkodierung und löscht ihn über ein POST-Formular mit der numerischen Stream-ID.
 
