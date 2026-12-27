@@ -47,7 +47,8 @@ PUBLISHER_ALIASES_DISABLED_STATUS = (
     "Legacy publisher aliases are supported by the server but disabled in its configuration."
 )
 MAX_PUBLISHER_ALIASES = 20
-PUBLISHER_ALIAS_INPUT_MAX_LENGTH = MAX_PUBLISHER_ALIASES * 257 - 1
+# Browser textarea line endings arrive as CRLF: allow two bytes per separator.
+PUBLISHER_ALIAS_INPUT_MAX_LENGTH = MAX_PUBLISHER_ALIASES * (256 + 2)
 
 # Keys created through the panel are restricted to a conservative character set.
 STREAM_KEY_RE = re.compile(r'[A-Za-z0-9_.-]{1,200}')
@@ -94,13 +95,16 @@ def _is_server_player_key(key):
     )
 
 
+PUBLISHER_ALIAS_SEGMENT_RE = re.compile(r'[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*')
+
+
 def _is_valid_publisher_alias(alias):
     return (
         isinstance(alias, str)
         and 1 <= len(alias) <= 256
         and '/' in alias
         and all(
-            segment != '.' and _is_valid_stream_key(segment)
+            PUBLISHER_ALIAS_SEGMENT_RE.fullmatch(segment)
             for segment in alias.split('/')
         )
     )
@@ -226,9 +230,7 @@ def _stats_base_url():
 
 
 def _player_api_endpoint(stream_id, player_key):
-    # A literal dot would be normalized as a path segment instead of a player key.
-    encoded_key = '%2E' if player_key == '.' else quote(player_key, safe='')
-    return f'{API_STREAMS_ENDPOINT}/{int(stream_id)}/players/{encoded_key}'
+    return f'{API_STREAMS_ENDPOINT}/{int(stream_id)}/players/{quote(player_key, safe="")}'
 
 
 def _render_stats_key(request, stream_id, publisher_key, stats_key, created):
@@ -382,34 +384,47 @@ def _new_stream_payload(post):
     return data, None
 
 
+def _render_create_stream(request, error=None, data=None, capability=None):
+    alias_text = request.POST.get("publisher_aliases", "") if request.method == "POST" else ""
+    if capability is None:
+        capability = (
+            _legacy_alias_capability()
+            if request.method != "POST" or alias_text
+            else (False, False)
+        )
+    supported, enabled = capability
+    return render(request, CREATE_STREAM_TEMPLATE, {
+        'error': error,
+        'data': data,
+        'legacy_aliases_supported': supported,
+        'legacy_aliases_enabled': enabled,
+        'legacy_aliases_disabled_status': _(PUBLISHER_ALIASES_DISABLED_STATUS),
+        'publisher_aliases_text': alias_text,
+        'publisher_alias_input_maxlength': PUBLISHER_ALIAS_INPUT_MAX_LENGTH,
+    })
+
+
 @require_http_methods(["GET", "POST"])
 @conditional_login_required
 def create_stream(request):
     if request.method != "POST":
-        supported, enabled = _legacy_alias_capability()
-        return render(request, CREATE_STREAM_TEMPLATE, {
-            'legacy_aliases_supported': supported,
-            'legacy_aliases_enabled': enabled,
-            'legacy_aliases_disabled_status': _(PUBLISHER_ALIASES_DISABLED_STATUS),
-        })
+        return _render_create_stream(request)
 
     data, error = _new_stream_payload(request.POST)
     if error:
-        return render(request, CREATE_STREAM_TEMPLATE, {'error': error})
+        return _render_create_stream(request, error)
     aliases, error = _publisher_aliases_from_post(request.POST)
     if error:
-        return render(request, CREATE_STREAM_TEMPLATE, {'error': error, 'data': data})
+        return _render_create_stream(request, error, data)
 
-    supported = enabled = False
+    capability = None
     if aliases:
         supported, enabled = _legacy_alias_capability()
+        capability = (supported, enabled)
         if not enabled:
-            return render(request, CREATE_STREAM_TEMPLATE, {
-                'error': _(PUBLISHER_ALIASES_DISABLED_ERROR),
-                'data': data,
-                'legacy_aliases_supported': supported,
-                'legacy_aliases_disabled_status': _(PUBLISHER_ALIASES_DISABLED_STATUS),
-            })
+            return _render_create_stream(
+                request, _(PUBLISHER_ALIASES_DISABLED_ERROR), data, capability
+            )
         data["publisher_aliases"] = aliases
 
     code, payload = call_api('POST', API_STREAMS_ENDPOINT, data)
@@ -427,13 +442,7 @@ def create_stream(request):
         error = _(PUBLISHER_ALIAS_CONFLICT_ERROR) if aliases else _("Publisher key already exists")
     else:
         error = _(API_ERROR)
-    return render(request, CREATE_STREAM_TEMPLATE, {
-        'error': error,
-        'data': data,
-        'legacy_aliases_supported': supported,
-        'legacy_aliases_enabled': enabled,
-        'legacy_aliases_disabled_status': _(PUBLISHER_ALIASES_DISABLED_STATUS),
-    })
+    return _render_create_stream(request, error, data, capability)
 
 
 @require_http_methods(["GET", "POST"])
