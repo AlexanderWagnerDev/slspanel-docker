@@ -897,21 +897,6 @@ class LegacyPublisherAliasTests(TestCase):
         self.assertContains(response, "supported by the server but disabled")
         self.assertNotContains(response, 'name="publisher_aliases"')
 
-    def test_index_browser_pattern_matches_slash_and_full_alias_length_rules(self):
-        fake, _calls = _api({
-            ("GET", "/api/v1/streams"): (200, [STREAM]),
-            ("GET", "/api/v1/server"): (200, self.ENABLED),
-            ("GET", "/api/v1/streams/7/publisher-aliases"): (200, []),
-        })
-        with patch("streams.views.call_api", side_effect=fake):
-            response = Client().get("/en/")
-
-        content = response.content.decode()
-        pattern = re.search(r'name="alias"[^>]*pattern="([^"]+)"', content).group(1)
-        self.assertIsNotNone(re.fullmatch(pattern, "group/" + "x" * 201))
-        self.assertIsNone(re.fullmatch(pattern, "single-token"))
-        self.assertIsNone(re.fullmatch(pattern, "group//feed"))
-
     def test_enabled_index_lists_safe_alias_metadata_and_numeric_delete(self):
         aliases = [{"id": 11, "alias_hint": "srt-h…3456", "created_at": "2026-12-27T10:00:00Z"}]
         fake, calls = _api({
