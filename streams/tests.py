@@ -1,6 +1,7 @@
 import os
 import re
 from pathlib import Path
+from urllib.parse import quote, urlsplit
 from unittest.mock import Mock, patch
 
 import requests
@@ -204,6 +205,11 @@ def _api(responses):
 class IndexTemplateTests(TestCase):
     """The index renders sls-srtla streams with publish, player and stats URLs."""
 
+    def setUp(self):
+        capability = patch("streams.views._server_capabilities", return_value=(False, False, "disabled"))
+        capability.start()
+        self.addCleanup(capability.stop)
+
     @override_settings(
         REQUIRE_LOGIN=False,
         SLS_DOMAIN_IP="stream.example",
@@ -229,7 +235,8 @@ class IndexTemplateTests(TestCase):
         self.assertIn("srtla://stream.example:5000?streamid=pub", content)
         self.assertIn("srt://stream.example:4000?streamid=play", content)
         self.assertIn("/en/delete-stream/7/", content)
-        self.assertIn("/en/delete-player/7/play/", content)
+        self.assertIn("/en/delete-player/7/", content)
+        self.assertIn('name="player_key" value="play"', content)
         self.assertIn("/en/rotate-stats-key/7/", content)
 
     @override_settings(
@@ -248,6 +255,20 @@ class IndexTemplateTests(TestCase):
         content = response.content.decode()
         self.assertIn("https://public.example:8080/stats", content)
         self.assertNotIn("https://internal.example:8080/stats", content)
+
+    @override_settings(REQUIRE_LOGIN=False, SLS_DOMAIN_IP="stream.example", SRT_PLAYER_PORT=4000)
+    def test_imported_slash_player_key_has_encoded_url_and_post_delete(self):
+        stream = dict(STREAM, player_keys=["srt-handy/live_123456"])
+        with patch("streams.views._fetch_streams", return_value=[stream]):
+            with patch("streams.views._server_capabilities", return_value=(False, False, "disabled")):
+                response = Client().get("/en/")
+
+        content = response.content.decode()
+        self.assertIn("srt-handy/live_123456", content)
+        self.assertIn("streamid=srt-handy%2Flive_123456", content)
+        self.assertNotIn("streamid=srt-handy/live_123456", content)
+        self.assertIn('action="/en/delete-player/7/"', content)
+        self.assertIn('name="player_key" value="srt-handy/live_123456"', content)
 
     @override_settings(REQUIRE_LOGIN=False)
     def test_index_surfaces_stream_fetch_failure(self):
@@ -455,7 +476,7 @@ class InputValidationTests(TestCase):
     def test_add_player_appends_to_the_player_key_list(self):
         fake, calls = _api({
             ("GET", "/api/v1/streams/7"): (200, STREAM),
-            ("POST", "/api/v1/streams/7/players"): (200, {}),
+            ("PUT", "/api/v1/streams/7/players/play_two"): (201, {}),
         })
         with patch("streams.views.call_api", side_effect=fake):
             response = Client().post(
@@ -463,7 +484,7 @@ class InputValidationTests(TestCase):
             )
 
         self.assertEqual(response.status_code, 302)
-        self.assertEqual(calls[-1], ("POST", "/api/v1/streams/7/players", {"player_keys": ["play", "play_two"]}))
+        self.assertEqual(calls[-1], ("PUT", "/api/v1/streams/7/players/play_two", {}))
 
     @override_settings(REQUIRE_LOGIN=False)
     def test_add_player_requires_a_numeric_stream_id(self):
@@ -504,22 +525,19 @@ class InputValidationTests(TestCase):
 
     @override_settings(REQUIRE_LOGIN=False)
     def test_delete_player_removes_only_that_key(self):
-        stream = dict(STREAM, player_keys=["play", "play_two"])
         fake, calls = _api({
-            ("GET", "/api/v1/streams/7"): (200, stream),
-            ("POST", "/api/v1/streams/7/players"): (200, {}),
+            ("DELETE", "/api/v1/streams/7/players/play"): (204, {}),
         })
         with patch("streams.views.call_api", side_effect=fake):
             response = Client().post("/en/delete-player/7/play/")
 
         self.assertEqual(response.status_code, 302)
-        self.assertEqual(calls[-1], ("POST", "/api/v1/streams/7/players", {"player_keys": ["play_two"]}))
+        self.assertEqual(calls, [("DELETE", "/api/v1/streams/7/players/play", None)])
 
     @override_settings(REQUIRE_LOGIN=False)
     def test_delete_player_reports_api_failure(self):
         fake, _calls = _api({
-            ("GET", "/api/v1/streams/7"): (200, STREAM),
-            ("POST", "/api/v1/streams/7/players"): (403, {}),
+            ("DELETE", "/api/v1/streams/7/players/play"): (403, {}),
         })
         with patch("streams.views.call_api", side_effect=fake):
             response = Client().post("/en/delete-player/7/play/")
@@ -528,12 +546,81 @@ class InputValidationTests(TestCase):
 
     @override_settings(REQUIRE_LOGIN=False)
     def test_delete_player_of_an_unknown_key_is_a_no_op(self):
-        fake, calls = _api({("GET", "/api/v1/streams/7"): (200, STREAM)})
+        fake, calls = _api({
+            ("DELETE", "/api/v1/streams/7/players/other"): (404, {}),
+        })
         with patch("streams.views.call_api", side_effect=fake):
             response = Client().post("/en/delete-player/7/other/")
 
         self.assertEqual(response.status_code, 302)
-        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls, [("DELETE", "/api/v1/streams/7/players/other", None)])
+
+    @override_settings(REQUIRE_LOGIN=False)
+    def test_delete_imported_slash_player_key_by_post(self):
+        fake, calls = _api({
+            ("DELETE", "/api/v1/streams/7/players/srt-handy%2Flive_123456"): (204, {}),
+        })
+        with patch("streams.views.call_api", side_effect=fake):
+            response = Client().post(
+                "/en/delete-player/7/", {"player_key": "srt-handy/live_123456"}
+            )
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(calls, [
+            ("DELETE", "/api/v1/streams/7/players/srt-handy%2Flive_123456", None)
+        ])
+
+    @override_settings(REQUIRE_LOGIN=False)
+    def test_delete_player_encodes_a_single_dot_when_building_the_request(self):
+        fake, calls = _api({
+            ("DELETE", "/api/v1/streams/7/players/%2E"): (204, {}),
+        })
+        with patch("streams.views.call_api", side_effect=fake):
+            response = Client().post("/en/delete-player/7/", {"player_key": "."})
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(calls, [("DELETE", "/api/v1/streams/7/players/%2E", None)])
+
+    def test_call_api_preserves_an_encoded_dot_segment_beyond_requests_preparation(self):
+        response = Mock(status_code=204, content=b"")
+        response.json.return_value = {}
+        with patch(
+            "streams.views.requests.Session.send", autospec=True, return_value=response
+        ) as send:
+            code, _ = views.call_api("DELETE", "/api/v1/streams/7/players/%2E")
+
+        self.assertEqual(code, 204)
+        prepared = send.call_args.args[1]
+        self.assertEqual(prepared.path_url, "/api/v1/streams/7/players/%2E")
+        self.assertTrue(prepared.url.endswith("/api/v1/streams/7/players/%2E"))
+
+    @override_settings(REQUIRE_LOGIN=False)
+    def test_add_player_preserves_imported_slash_player_keys(self):
+        stream = dict(STREAM, player_keys=["srt-handy/live_123456"])
+        fake, calls = _api({
+            ("GET", "/api/v1/streams/7"): (200, stream),
+            ("PUT", "/api/v1/streams/7/players/play_new"): (201, {}),
+        })
+        with patch("streams.views.call_api", side_effect=fake):
+            response = Client().post(
+                "/en/add-player/",
+                {"stream_id": "7", "player_key": "play_new", "confirm": ""},
+            )
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(calls[-1], ("PUT", "/api/v1/streams/7/players/play_new", {}))
+
+    @override_settings(REQUIRE_LOGIN=False)
+    def test_post_delete_player_rejects_traversal(self):
+        for player_key in ("../escape", "safe/./escape", "safe//escape"):
+            with self.subTest(player_key=player_key):
+                with patch("streams.views.call_api") as api:
+                    response = Client().post(
+                        "/en/delete-player/7/", {"player_key": player_key}
+                    )
+
+                self.assertEqual(response.status_code, 400)
+                api.assert_not_called()
 
     @override_settings(REQUIRE_LOGIN=False)
     def test_rotate_stats_key_shows_the_new_key(self):
@@ -588,6 +675,18 @@ class InputValidationTests(TestCase):
         self.assertNotIn("internal detail", str(payload))
         self.assertIn("SLS API request failed", "\n".join(logs.output))
 
+    def test_call_api_does_not_log_player_keys(self):
+        endpoint = views._player_api_endpoint(7, "srt-handy/play_secret")
+        error = requests.ConnectionError(f"Max retries exceeded with url: {endpoint} (refused)")
+        with self.assertLogs("streams.views", level="WARNING") as logs:
+            with patch("streams.views.requests.delete", side_effect=error):
+                views.call_api("DELETE", endpoint)
+
+        output = "\n".join(logs.output)
+        self.assertNotIn("play_secret", output)
+        self.assertIn("DELETE /api/v1/streams/7/players/<key>", output)
+        self.assertIn("(refused)", output)
+
     def test_call_api_treats_a_non_json_body_as_a_failure(self):
         response = Mock(status_code=200, content=b"<html>")
         response.json.side_effect = ValueError("not json")
@@ -597,6 +696,17 @@ class InputValidationTests(TestCase):
 
         self.assertIsNone(code)
         self.assertEqual(payload, {})
+
+    def test_call_api_supports_individual_player_put(self):
+        response = Mock(status_code=201, content=b"{}")
+        response.json.return_value = {}
+        with patch("streams.views.requests.put", return_value=response) as put:
+            code, _payload = views.call_api(
+                "PUT", "/api/v1/streams/7/players/play_new", {}
+            )
+
+        self.assertEqual(code, 201)
+        put.assert_called_once()
 
 
 VALID_KEYS = (
@@ -627,7 +737,7 @@ class StreamKeyInputTests(TestCase):
     def _add_player(self, player_key, stream=STREAM):
         fake, calls = _api({
             ("GET", "/api/v1/streams/7"): (200, stream),
-            ("POST", "/api/v1/streams/7/players"): (200, {}),
+            ("PUT", f"/api/v1/streams/7/players/{quote(player_key, safe='')}"): (201, {}),
         })
         with patch("streams.views.call_api", side_effect=fake):
             response = Client().post(
@@ -680,7 +790,9 @@ class StreamKeyInputTests(TestCase):
             with self.subTest(key=key):
                 response, calls = self._add_player(key)
                 self.assertEqual(response.status_code, 302)
-                self.assertEqual(calls[-1][2], {"player_keys": ["play", key]})
+                self.assertEqual(calls[-1], (
+                    "PUT", f"/api/v1/streams/7/players/{quote(key, safe='')}", {}
+                ))
 
     def test_add_player_rejects_an_invalid_key_without_an_api_call(self):
         for key in (*INVALID_KEYS, ""):
@@ -697,16 +809,18 @@ class StreamKeyInputTests(TestCase):
     def test_imported_server_keys_are_kept_and_deletable(self):
         stream = dict(STREAM, player_keys=[IMPORTED_KEY])
         _response, calls = self._add_player("play_new", stream)
-        self.assertEqual(calls[-1][2], {"player_keys": [IMPORTED_KEY, "play_new"]})
+        self.assertEqual(calls[-1], ("PUT", "/api/v1/streams/7/players/play_new", {}))
 
+        encoded_key = quote(IMPORTED_KEY, safe='')
         fake, calls = _api({
-            ("GET", "/api/v1/streams/7"): (200, stream),
-            ("POST", "/api/v1/streams/7/players"): (200, {}),
+            ("DELETE", f"/api/v1/streams/7/players/{encoded_key}"): (204, {}),
         })
         with patch("streams.views.call_api", side_effect=fake):
             response = Client().post(f"/en/delete-player/7/{IMPORTED_KEY}/")
         self.assertEqual(response.status_code, 302)
-        self.assertEqual(calls[-1][2], {"player_keys": []})
+        self.assertEqual(calls, [
+            ("DELETE", f"/api/v1/streams/7/players/{encoded_key}", None)
+        ])
 
     def _assert_guidance(self, content, field):
         self.assertIn(f'aria-describedby="{field}_help"', content)
@@ -719,7 +833,8 @@ class StreamKeyInputTests(TestCase):
             ("/en/add-player/?stream_id=7", ("player_key",)),
         ):
             with self.subTest(url=url):
-                content = client.get(url).content.decode()
+                with patch("streams.views._server_capabilities", return_value=(False, False, "disabled")):
+                    content = client.get(url).content.decode()
                 for field in fields:
                     self._assert_guidance(content, field)
                 self.assertEqual(content.count('maxlength="200"'), len(fields))
@@ -741,3 +856,561 @@ class StreamKeyInputTests(TestCase):
             for msgid in (views.INVALID_PUBLISHER_KEY_ERROR, views.INVALID_PLAYER_KEY_ERROR, hint):
                 with self.subTest(language=language, msgid=msgid):
                     self.assertRegex(catalog, f'msgid "{re.escape(msgid)}"\nmsgstr "[^"]+"')
+
+
+@override_settings(REQUIRE_LOGIN=False, LANGUAGE_CODE="en")
+class LegacyPublisherAliasTests(TestCase):
+    ENABLED = {
+        "capabilities": {
+            "legacy_publisher_aliases": {"supported": True, "enabled": True}
+        }
+    }
+    DISABLED = {
+        "capabilities": {
+            "legacy_publisher_aliases": {"supported": True, "enabled": False}
+        }
+    }
+
+    def test_capability_uses_exact_support_and_enablement_fields(self):
+        cases = (
+            ({}, (False, False)),
+            ({"capabilities": {}}, (False, False)),
+            ({"capabilities": {"legacy_publisher_aliases": {"supported": True}}}, (False, False)),
+            (self.DISABLED, (True, False)),
+            (self.ENABLED, (True, True)),
+            ({
+                "capabilities": {
+                    "legacy_publisher_aliases": {"supported": False, "enabled": True}
+                }
+            }, (False, False)),
+        )
+        for payload, expected in cases:
+            with self.subTest(payload=payload):
+                with patch("streams.views.call_api", return_value=(200, payload)) as api:
+                    self.assertEqual(views._legacy_alias_capability(), expected)
+                api.assert_called_once_with("GET", "/api/v1/server")
+
+    def test_older_backend_hides_aliases_and_preserves_player_controls(self):
+        fake, calls = _api({
+            ("GET", "/api/v1/streams"): (200, [STREAM]),
+            ("GET", "/api/v1/server"): (404, {}),
+        })
+        with patch("streams.views.call_api", side_effect=fake):
+            response = Client().get("/en/")
+
+        self.assertContains(response, "Add Player")
+        self.assertNotContains(response, "Legacy publisher aliases")
+        self.assertFalse(any("publisher-aliases" in call[1] for call in calls))
+
+    def test_disabled_backend_shows_status_without_creation_field(self):
+        with patch("streams.views.call_api", return_value=(200, self.DISABLED)):
+            response = Client().get("/en/create-stream/")
+
+        self.assertContains(response, "supported by the server but disabled")
+        self.assertNotContains(response, 'name="publisher_aliases"')
+
+    def test_enabled_index_lists_safe_alias_metadata_and_numeric_delete(self):
+        aliases = [{"id": 11, "alias_hint": "srt-h…3456", "created_at": "2026-12-27T10:00:00Z"}]
+        fake, calls = _api({
+            ("GET", "/api/v1/streams"): (200, [STREAM]),
+            ("GET", "/api/v1/server"): (200, self.ENABLED),
+            ("GET", "/api/v1/publisher-aliases"): (200, [
+                {"stream_id": 7, "id": 11, "alias_hint": "srt-h…3456", "created_at": "2026-12-27T10:00:00Z"},
+            ]),
+        })
+        with patch("streams.views.call_api", side_effect=fake):
+            response = Client().get("/en/")
+
+        self.assertContains(response, "Legacy publisher aliases")
+        self.assertContains(response, "srt-h…3456")
+        self.assertContains(response, "2026-12-27T10:00:00Z")
+        self.assertContains(response, "ID: 11")
+        self.assertContains(response, 'action="/en/delete-publisher-alias/7/11/"')
+        self.assertIn(("GET", "/api/v1/publisher-aliases", None), calls)
+        self.assertNotIn(
+            ("GET", "/api/v1/streams/7/publisher-aliases", None), calls
+        )
+
+    def test_create_stream_forwards_exact_aliases_in_the_same_request(self):
+        created = {"id": 3, "publisher_key": "live_ok", "stats_key": "sts_secret"}
+        fake, calls = _api({
+            ("GET", "/api/v1/server"): (200, self.ENABLED),
+            ("POST", "/api/v1/streams"): (201, created),
+        })
+        with patch("streams.views.call_api", side_effect=fake):
+            response = Client().post("/en/create-stream/", {
+                "publisher": "live_ok",
+                "player": "play_ok",
+                "publisher_aliases": "srt-handy/live_123456\nCaseSensitive/Other_Key",
+            })
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(calls[-2], ("POST", "/api/v1/streams", {
+            "publisher_key": "live_ok",
+            "player_keys": ["play_ok"],
+            "publisher_aliases": ["srt-handy/live_123456", "CaseSensitive/Other_Key"],
+        }))
+        self.assertEqual(calls[-1], ("GET", "/api/v1/server", None))
+
+    def test_create_stream_with_aliases_requires_an_enabled_backend(self):
+        fake, calls = _api({("GET", "/api/v1/server"): (200, self.DISABLED)})
+        with patch("streams.views.call_api", side_effect=fake):
+            response = Client().post("/en/create-stream/", {
+                "publisher": "live_ok",
+                "player": "play_ok",
+                "publisher_aliases": "srt-handy/live_123456",
+            })
+
+        self.assertContains(response, "not supported or enabled")
+        self.assertEqual([call[:2] for call in calls], [("GET", "/api/v1/server")])
+
+    def test_add_alias_posts_exact_value_and_accepts_safe_created_object(self):
+        created = {"id": 12, "alias_hint": "srt-h…3456", "created_at": "2026-12-27T10:00:00Z"}
+        fake, calls = _api({
+            ("GET", "/api/v1/server"): (200, self.ENABLED),
+            ("POST", "/api/v1/streams/7/publisher-aliases"): (201, created),
+        })
+        with patch("streams.views.call_api", side_effect=fake):
+            response = Client().post(
+                "/en/add-publisher-alias/7/", {"alias": "srt-handy/live_123456"}
+            )
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(calls[-1], (
+            "POST", "/api/v1/streams/7/publisher-aliases", {"alias": "srt-handy/live_123456"}
+        ))
+
+    def test_add_alias_is_rejected_when_disabled(self):
+        fake, calls = _api({("GET", "/api/v1/server"): (200, self.DISABLED)})
+        with patch("streams.views.call_api", side_effect=fake):
+            response = Client().post(
+                "/en/add-publisher-alias/7/", {"alias": "srt-handy/live_123456"}
+            )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual([call[:2] for call in calls], [("GET", "/api/v1/server")])
+
+    def test_delete_alias_uses_the_numeric_resource_id(self):
+        fake, calls = _api({
+            ("GET", "/api/v1/server"): (200, self.ENABLED),
+            ("DELETE", "/api/v1/streams/7/publisher-aliases/11"): (204, {}),
+        })
+        with patch("streams.views.call_api", side_effect=fake):
+            response = Client().post("/en/delete-publisher-alias/7/11/")
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(calls[-1], (
+            "DELETE", "/api/v1/streams/7/publisher-aliases/11", None
+        ))
+
+    def test_add_alias_conflict_is_shown_in_alias_management(self):
+        fake, _calls = _api({
+            ("GET", "/api/v1/server"): (200, self.ENABLED),
+            ("POST", "/api/v1/streams/7/publisher-aliases"): (409, {}),
+            ("GET", "/api/v1/streams"): (200, [STREAM]),
+            ("GET", "/api/v1/publisher-aliases"): (200, []),
+        })
+        with patch("streams.views.call_api", side_effect=fake):
+            response = Client().post(
+                "/en/add-publisher-alias/7/", {"alias": "srt-handy/live_123456"}
+            )
+
+        self.assertContains(response, "already exists or conflicts")
+        self.assertContains(response, "Legacy publisher aliases")
+
+    def test_alias_validation_rejects_unsafe_paths(self):
+        valid = ("srt-handy/live_123456", "CaseSensitive/Other_Key", "group.stream/one-two_3")
+        invalid = (
+            "", None, "/leading", "trailing/", "double//slash", ".", "..",
+            "../escape", "safe/../escape", "safe/./escape", "back\\slash",
+            "encoded%2Fslash", "encoded%252Fslash", "live\u2215stream", "live\uff0fstream",
+            "wild*/card", "white space", "line\nbreak", "tab\tkey", "null\x00key",
+            "key?x", "key#x", "single-token", "safe/.hidden/x", "safe/foo./x",
+            "safe/a..b/x", "k" * 257, "example.com:8080/feed",
+            "live/feed~1", "live/feed:1", "live/feed+1", "example.com:8080/feed",
+            "live/feed~1", "live/feed:1", "live/feed+1",
+        )
+        for alias in valid:
+            self.assertTrue(views._is_valid_publisher_alias(alias), alias)
+        for alias in invalid:
+            self.assertFalse(views._is_valid_publisher_alias(alias), alias)
+
+    def test_invalid_alias_is_rejected_before_any_api_call(self):
+        with patch("streams.views.call_api") as api:
+            response = Client().post("/en/add-publisher-alias/7/", {"alias": "../escape"})
+
+        self.assertContains(response, "Invalid publisher alias", status_code=400)
+        api.assert_not_called()
+
+    def test_duplicate_aliases_are_rejected_before_stream_creation_and_kept_in_form(self):
+        fake, calls = _api({("GET", "/api/v1/server"): (200, self.ENABLED)})
+        with patch("streams.views.call_api", side_effect=fake):
+            response = Client().post("/en/create-stream/", {
+                "publisher": "live_ok",
+                "player": "play_ok",
+                "publisher_aliases": "same/alias\r\nsame/alias",
+            })
+
+        self.assertContains(response, "Publisher aliases must be unique")
+        self.assertContains(response, 'name="publisher_aliases"')
+        self.assertContains(response, ">same/alias\r\nsame/alias</textarea>")
+        self.assertEqual([call[:2] for call in calls], [("GET", "/api/v1/server")])
+
+    def test_publisher_validation_error_keeps_entered_alias_editor(self):
+        fake, calls = _api({("GET", "/api/v1/server"): (200, self.ENABLED)})
+        with patch("streams.views.call_api", side_effect=fake):
+            response = Client().post("/en/create-stream/", {
+                "publisher": "../escape",
+                "player": "play_ok",
+                "publisher_aliases": "srt-handy/live_123456",
+            })
+
+        self.assertContains(response, views.INVALID_PUBLISHER_KEY_ERROR)
+        self.assertContains(response, 'name="publisher_aliases"')
+        self.assertContains(response, ">srt-handy/live_123456</textarea>")
+        self.assertEqual([call[:2] for call in calls], [("GET", "/api/v1/server")])
+
+    def test_alias_input_only_splits_lf_and_crlf(self):
+        aliases, error = views._publisher_aliases_from_post({
+            "publisher_aliases": "good/alias\r\nOther/Key"
+        })
+        self.assertIsNone(error)
+        self.assertEqual(aliases, ["good/alias", "Other/Key"])
+
+        for raw in ("good/alias\rbad/alias", "good/alias\x85bad/alias"):
+            with self.subTest(raw=raw):
+                aliases, error = views._publisher_aliases_from_post({"publisher_aliases": raw})
+                self.assertIsNone(aliases)
+                self.assertEqual(error, views.INVALID_PUBLISHER_ALIAS_ERROR)
+
+    def test_alias_count_is_limited(self):
+        aliases = "\n".join(f"group/stream{number}" for number in range(21))
+        fake, calls = _api({("GET", "/api/v1/server"): (200, self.ENABLED)})
+        with patch("streams.views.call_api", side_effect=fake):
+            response = Client().post("/en/create-stream/", {
+                "publisher": "live_ok", "player": "play_ok", "publisher_aliases": aliases,
+            })
+
+        self.assertContains(response, "up to 20 publisher aliases")
+        self.assertEqual([call[:2] for call in calls], [("GET", "/api/v1/server")])
+
+        oversized, error = views._publisher_aliases_from_post({
+            "publisher_aliases": "x" * (views.PUBLISHER_ALIAS_INPUT_MAX_LENGTH + 1),
+        })
+        self.assertIsNone(oversized)
+        self.assertEqual(error, "You can add up to 20 publisher aliases at once.")
+
+        longest = [f"{number:02d}/" + "x" * 253 for number in range(20)]
+        raw = "\r\n".join(longest)
+        self.assertEqual(len(raw), 20 * 256 + 19 * 2)
+        parsed, error = views._publisher_aliases_from_post({"publisher_aliases": raw})
+        self.assertIsNone(error)
+        self.assertEqual(len(parsed), 20)
+
+    def test_normal_slash_publisher_key_is_still_rejected(self):
+        with patch("streams.views.call_api") as api:
+            response = Client().post("/en/create-stream/", {
+                "publisher": "srt-handy/live_123456", "player": "play_ok",
+            })
+
+        self.assertContains(response, views.INVALID_PUBLISHER_KEY_ERROR)
+        api.assert_not_called()
+
+    def test_new_alias_texts_are_translated_in_both_catalogs(self):
+        msgids = (
+            views.INVALID_PUBLISHER_ALIAS_ERROR,
+            views.PUBLISHER_ALIAS_CONFLICT_ERROR,
+            views.PUBLISHER_ALIASES_DISABLED_ERROR,
+            views.PUBLISHER_ALIASES_DISABLED_STATUS,
+            "You can add up to 20 publisher aliases at once.",
+            "Publisher aliases must be unique.",
+            "Failed to add publisher alias.",
+            "Failed to delete publisher alias.",
+            "Legacy publisher aliases (optional)",
+            "One alias per line, up to 20. Use non-empty path segments with letters, numbers, underscores, hyphens or dots. Maximum 256 characters per alias; dot segments, consecutive dots, percent encoding, backslashes, whitespace and wildcards are not allowed.",
+            "Legacy publisher aliases",
+            "Failed to load publisher aliases.",
+            "Alias hint",
+            "Created",
+            "No publisher aliases found",
+            "Add publisher alias",
+            "Use non-empty path segments with letters, numbers, underscores, hyphens or dots. Maximum 256 characters; dot segments, consecutive dots, percent encoding, backslashes, whitespace and wildcards are not allowed.",
+        )
+        root = Path(views.__file__).resolve().parent.parent
+        for language in ("de", "en"):
+            catalog = (root / "locale" / language / "LC_MESSAGES" / "django.po").read_text(encoding="utf-8")
+            for msgid in msgids:
+                with self.subTest(language=language, msgid=msgid):
+                    self.assertRegex(catalog, f'msgid "{re.escape(msgid)}"\nmsgstr "[^"]+"')
+
+
+@override_settings(
+    REQUIRE_LOGIN=False,
+    LANGUAGE_CODE="en",
+    SLS_DOMAIN_IP="stream.example",
+    SLS_STATS_DOMAIN_IP="stats.example",
+    SLS_STATS_PUBLIC_DOMAIN_IP="",
+    SLS_STATS_PORT=8080,
+    SLS_STATS_SCHEME="https",
+    SRT_PUBLISH_PORT=4001,
+    SRT_PLAYER_PORT=4000,
+    SRTLA_PUBLISH_PORT=5000,
+)
+class LegacyStatsCompatibilityTests(TestCase):
+    def _server(self, stats=None, alias_enabled=False):
+        capabilities = {}
+        if alias_enabled:
+            capabilities["legacy_publisher_aliases"] = {"supported": True, "enabled": True}
+        if stats is not None:
+            capabilities["legacy_stats"] = stats
+        return {"capabilities": capabilities}
+
+    def test_legacy_stats_capability_parses_supported_modes_only(self):
+        cases = (
+            ({"supported": True, "enabled": True, "mode": "legacy_sls_1_5"}, "legacy_sls_1_5"),
+            ({"supported": True, "enabled": True, "mode": "legacy_sls_1_0"}, "legacy_sls_1_0"),
+            ({"supported": True, "enabled": False, "mode": "legacy_sls_1_5"}, "disabled"),
+            ({"supported": False, "enabled": True, "mode": "legacy_sls_1_5"}, "disabled"),
+            ({"supported": True, "enabled": True, "mode": "unknown"}, "disabled"),
+            ({"supported": True, "enabled": True}, "disabled"),
+            (None, "disabled"),
+        )
+        for stats, expected in cases:
+            with self.subTest(stats=stats):
+                payload = self._server(stats=stats)
+                with patch("streams.views.call_api", return_value=(200, payload)) as api:
+                    self.assertEqual(views._server_capabilities(), (False, False, expected))
+                api.assert_called_once_with("GET", "/api/v1/server")
+
+    def test_disabled_and_old_backends_hide_legacy_stats_urls_but_keep_modern(self):
+        fake, calls = _api({
+            ("GET", "/api/v1/streams"): (200, [STREAM]),
+            ("GET", "/api/v1/server"): (200, self._server(
+                stats={"supported": True, "enabled": False, "mode": "disabled"}
+            )),
+        })
+        with patch("streams.views.call_api", side_effect=fake):
+            response = Client().get("/en/")
+
+        self.assertContains(response, "https://stats.example:8080/stats?key=")
+        self.assertContains(response, "Recommended for new installations.")
+        self.assertNotContains(response, "Legacy stats URLs")
+        self.assertNotContains(response, "Legacy SLS")
+        self.assertFalse(any("publisher-aliases" in call[1] for call in calls))
+
+        with patch("streams.views.call_api", side_effect=_api({
+            ("GET", "/api/v1/streams"): (200, [STREAM]),
+            ("GET", "/api/v1/server"): (404, {}),
+        })[0]):
+            response = Client().get("/en/")
+        self.assertNotContains(response, "Legacy stats URLs")
+        self.assertContains(response, "Recommended for new installations.")
+
+    def test_failed_create_without_aliases_keeps_the_alias_field(self):
+        fake, _calls = _api({
+            ("POST", "/api/v1/streams"): (409, {}),
+        })
+        with patch("streams.views.call_api", side_effect=fake):
+            response = Client().post("/en/create-stream/", {
+                "publisher": "pub", "player": "play", "publisher_aliases": "",
+            })
+
+        self.assertContains(response, "Publisher key already exists")
+        self.assertContains(response, 'name="publisher_aliases"')
+
+    def test_legacy_sls_1_5_index_shows_player_and_legacy_urls(self):
+        slash_stream = dict(STREAM, id=8, publisher_key="pub2", player_keys=["srt-handy/play_123456"])
+        fake, _calls = _api({
+            ("GET", "/api/v1/streams"): (200, [STREAM, slash_stream]),
+            ("GET", "/api/v1/server"): (200, self._server(
+                stats={"supported": True, "enabled": True, "mode": "legacy_sls_1_5"}
+            )),
+        })
+        with patch("streams.views.call_api", side_effect=fake):
+            response = Client().get("/en/")
+
+        self.assertContains(response, "https://stats.example:8080/stats?key=")
+        self.assertContains(response, "https://stats.example:8080/stats/play")
+        self.assertContains(response, "https://stats.example:8080/stats/play?legacy=1")
+        self.assertContains(response, "https://stats.example:8080/stats/srt-handy/play_123456")
+        self.assertContains(response, "https://stats.example:8080/stats/srt-handy/play_123456?legacy=1")
+        self.assertContains(response, "Legacy SLS 1.5.2 Stats URL")
+        self.assertContains(response, "Legacy SLS Stats URL (legacy=1)")
+        self.assertNotContains(response, "https://stats.example:8080/stats/pub")
+
+    def test_legacy_sls_1_0_index_shows_publisher_url(self):
+        fake, _calls = _api({
+            ("GET", "/api/v1/streams"): (200, [STREAM]),
+            ("GET", "/api/v1/server"): (200, self._server(
+                stats={"supported": True, "enabled": True, "mode": "legacy_sls_1_0"}
+            )),
+        })
+        with patch("streams.views.call_api", side_effect=fake):
+            response = Client().get("/en/")
+
+        self.assertContains(response, "https://stats.example:8080/stats/pub")
+        self.assertContains(response, "Legacy SLS 1.0.1 Stats URL")
+        self.assertNotContains(response, "https://stats.example:8080/stats/play")
+        self.assertContains(response, "https://stats.example:8080/stats?key=")
+
+    def test_index_fetches_all_aliases_once_without_per_stream_requests(self):
+        second = dict(STREAM, id=8, publisher_key="pub2", player_keys=["play2"])
+        fake, calls = _api({
+            ("GET", "/api/v1/streams"): (200, [STREAM, second]),
+            ("GET", "/api/v1/server"): (200, self._server(alias_enabled=True)),
+            ("GET", "/api/v1/publisher-aliases"): (200, [
+                {"stream_id": 7, "id": 11, "alias_hint": "demo…one1", "created_at": "2026-12-27T10:00:00Z"},
+                {"stream_id": 8, "id": 12, "alias_hint": "demo…two2", "created_at": "2026-12-27T10:00:01Z"},
+            ]),
+        })
+        with patch("streams.views.call_api", side_effect=fake):
+            response = Client().get("/en/")
+
+        self.assertContains(response, "demo…one1")
+        self.assertContains(response, "demo…two2")
+        self.assertContains(response, 'action="/en/delete-publisher-alias/7/11/"')
+        self.assertContains(response, 'action="/en/delete-publisher-alias/8/12/"')
+        self.assertEqual(calls, [
+            ("GET", "/api/v1/streams", None),
+            ("GET", "/api/v1/server", None),
+            ("GET", "/api/v1/publisher-aliases", None),
+        ])
+        self.assertFalse(any("/streams/7/publisher-aliases" in call[1] for call in calls))
+
+    def test_all_alias_request_failure_is_shown_once_per_stream(self):
+        second = dict(STREAM, id=8, publisher_key="pub2", player_keys=["play2"])
+        fake, _calls = _api({
+            ("GET", "/api/v1/streams"): (200, [STREAM, second]),
+            ("GET", "/api/v1/server"): (200, self._server(alias_enabled=True)),
+            ("GET", "/api/v1/publisher-aliases"): (500, {}),
+        })
+        with patch("streams.views.call_api", side_effect=fake):
+            response = Client().get("/en/")
+
+        content = response.content.decode()
+        self.assertEqual(content.count("Failed to load publisher aliases."), 2)
+
+    def test_stats_key_page_shows_mode_specific_legacy_urls_after_create(self):
+        created = {"id": 3, "publisher_key": "live_ok", "stats_key": "sts_secret", "player_keys": ["play_ok"]}
+        fake, calls = _api({
+            ("GET", "/api/v1/server"): (200, self._server(
+                stats={"supported": True, "enabled": True, "mode": "legacy_sls_1_5"}
+            )),
+            ("POST", "/api/v1/streams"): (201, created),
+        })
+        with patch("streams.views.call_api", side_effect=fake):
+            response = Client().post("/en/create-stream/", {
+                "publisher": "live_ok", "player": "play_ok", "description": "Cam 1",
+            })
+
+        self.assertContains(response, "stats?key=sts_secret")
+        self.assertContains(response, "Recommended for new installations.")
+        self.assertContains(response, "https://stats.example:8080/stats/play_ok")
+        self.assertContains(response, "https://stats.example:8080/stats/play_ok?legacy=1")
+        self.assertContains(response, "Legacy SLS 1.5.2 Stats URL")
+        self.assertContains(response, "Legacy SLS Stats URL (legacy=1)")
+        self.assertEqual(calls[0][:2], ("POST", "/api/v1/streams"))
+        self.assertEqual(calls[1], ("GET", "/api/v1/server", None))
+
+    def test_rotate_stats_key_shows_legacy_sls_1_0_publisher_url(self):
+        fake, calls = _api({
+            ("POST", "/api/v1/streams/7/rotate-stats-key"): (200, {"id": 7, "stats_key": "sts_new"}),
+            ("GET", "/api/v1/streams/7"): (200, STREAM),
+            ("GET", "/api/v1/server"): (200, self._server(
+                stats={"supported": True, "enabled": True, "mode": "legacy_sls_1_0"}
+            )),
+        })
+        with patch("streams.views.call_api", side_effect=fake):
+            response = Client().post("/en/rotate-stats-key/7/")
+
+        self.assertContains(response, "stats?key=sts_new")
+        self.assertContains(response, "https://stats.example:8080/stats/pub")
+        self.assertContains(response, "Legacy SLS 1.0.1 Stats URL")
+        self.assertNotContains(response, "https://stats.example:8080/stats/play")
+        self.assertEqual(calls[-1][:2], ("GET", "/api/v1/server"))
+
+    def test_legacy_stats_texts_are_translated_in_both_catalogs(self):
+        msgids = (
+            "Legacy SLS 1.5.2 Stats URL",
+            "Legacy SLS Stats URL (legacy=1)",
+            "Legacy SLS 1.0.1 Stats URL",
+            "Recommended for new installations.",
+            "Legacy stats URLs",
+        )
+        root = Path(views.__file__).resolve().parent.parent
+        for language in ("de", "en"):
+            catalog = (root / "locale" / language / "LC_MESSAGES" / "django.po").read_text(encoding="utf-8")
+            for msgid in msgids:
+                with self.subTest(language=language, msgid=msgid):
+                    self.assertRegex(catalog, f'msgid "{re.escape(msgid)}"\nmsgstr "[^"]+"')
+
+    def test_alias_rejects_extra_legacy_characters(self):
+        for alias in ("example.com:8080/feed", "live/feed~1", "live/feed:1", "live/feed+1"):
+            with self.subTest(alias=alias):
+                self.assertFalse(views._is_valid_publisher_alias(alias))
+
+    def test_legacy_stats_urls_suppress_ids_clients_would_normalize_or_encode(self):
+        stream = dict(
+            STREAM,
+            id=9,
+            publisher_key=".",
+            player_keys=[".", "..", "a//b", "bad key", "a%2Fb", "ok/path"],
+        )
+        fake, _calls = _api({
+            ("GET", "/api/v1/streams"): (200, [stream]),
+            ("GET", "/api/v1/server"): (200, self._server(
+                stats={"supported": True, "enabled": True, "mode": "legacy_sls_1_5"}
+            )),
+        })
+        with patch("streams.views.call_api", side_effect=fake):
+            response = Client().get("/en/")
+
+        self.assertContains(response, "https://stats.example:8080/stats?key=")
+        self.assertContains(response, "https://stats.example:8080/stats/ok/path")
+        self.assertContains(response, "https://stats.example:8080/stats/ok/path?legacy=1")
+        self.assertNotContains(response, "https://stats.example:8080/stats/.")
+        self.assertNotContains(response, "https://stats.example:8080/stats/..")
+        self.assertNotContains(response, "https://stats.example:8080/stats/a//b")
+        self.assertNotContains(response, "https://stats.example:8080/stats/bad")
+        self.assertNotContains(response, "https://stats.example:8080/stats/a%2Fb")
+
+    def test_legacy_stats_urls_stay_stable_in_real_http_client_path_processing(self):
+        urls = views._legacy_stats_urls(
+            ".",
+            [".", "..", "ok/path", "bad key", "a%2Fb", "a//b"],
+            "legacy_sls_1_5",
+            "https://stats.example:8080/stats",
+        )
+        rendered = [item["url"] for item in urls]
+        self.assertEqual(
+            rendered,
+            [
+                "https://stats.example:8080/stats/ok/path",
+                "https://stats.example:8080/stats/ok/path?legacy=1",
+            ],
+        )
+        prepared = requests.Request("GET", rendered[0]).prepare().url
+        self.assertEqual(urlsplit(prepared).path, "/stats/ok/path")
+        self.assertEqual(urlsplit(prepared).query, "")
+        # An actual HTTP client normalizes a single-dot path away, proving why
+        # such ids must not produce a copied legacy URL.
+        normalized = requests.Request(
+            "GET", "https://stats.example:8080/stats/.?legacy=1"
+        ).prepare().url
+        self.assertEqual(urlsplit(normalized).path, "/stats/")
+        self.assertEqual(views._legacy_stats_urls(
+            ".", [], "legacy_sls_1_0", "https://stats.example:8080/stats"
+        ), [])
+
+    def test_legacy_stats_urls_suppress_unsafe_publisher_in_1_0_mode(self):
+        fake, _calls = _api({
+            ("GET", "/api/v1/streams"): (200, [dict(STREAM, publisher_key=".")]),
+            ("GET", "/api/v1/server"): (200, self._server(
+                stats={"supported": True, "enabled": True, "mode": "legacy_sls_1_0"}
+            )),
+        })
+        with patch("streams.views.call_api", side_effect=fake):
+            response = Client().get("/en/")
+        self.assertContains(response, "https://stats.example:8080/stats?key=")
+        self.assertNotContains(response, "https://stats.example:8080/stats/.")
+        self.assertNotContains(response, "Legacy SLS 1.0.1 Stats URL")
