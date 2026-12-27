@@ -128,6 +128,10 @@ def _send_preserving_encoded_path(method, url, data, headers):
         return session.send(prepared, timeout=5)
 
 
+def _redact_player_key(text):
+    return re.sub(r"(/players/)[^\s?]+", r"\1<key>", text)
+
+
 def call_api(method, endpoint, data=None):
     if not _is_safe_endpoint(endpoint):
         return None, "Invalid endpoint"
@@ -149,8 +153,13 @@ def call_api(method, endpoint, data=None):
         else:
             return None, "Unsupported method"
         return response.status_code, response.json() if response.content else {}
-    except (requests.RequestException, ValueError):
-        logger.warning("SLS API request failed for %s %s", method, endpoint, exc_info=True)
+    except (requests.RequestException, ValueError) as error:
+        # The endpoint can end in a player key, and the exception text repeats it.
+        logger.warning(
+            "SLS API request failed for %s: %s",
+            _redact_player_key(f"{method} {endpoint}"),
+            _redact_player_key(f"{type(error).__name__}: {error}"),
+        )
         return None, {}
 
 
