@@ -198,7 +198,7 @@ def _server_capabilities():
         isinstance(legacy, dict)
         and legacy.get("supported") is True
         and legacy.get("enabled") is True
-        and legacy.get("mode") in ('openirl_1_5', 'openirl_1_0')
+        and legacy.get("mode") in ('legacy_sls_1_5', 'legacy_sls_1_0')
     ):
         legacy_stats_mode = legacy["mode"]
     return aliases_supported, aliases_enabled, legacy_stats_mode
@@ -234,25 +234,56 @@ def _fetch_all_publisher_aliases():
     return grouped
 
 
+LEGACY_STATS_PATH_SAFE = "/-._~!$'()*+;=:@"
+
+
+def _is_safe_legacy_stats_id(value):
+    """Whether a stream key can be used unchanged as a legacy SLS path id.
+
+    The backend legacy route rejects percent-encoding, dot/empty segments and
+    whitespace, and HTTP clients normalize dot segments. Suppress an id that
+    would need encoding or normalization instead of emitting a broken URL.
+    """
+    if not isinstance(value, str) or not value:
+        return False
+    try:
+        if len(value.encode("utf-8")) > 256:
+            return False
+    except UnicodeEncodeError:
+        return False
+    if any(segment in ("", ".", "..") for segment in value.split("/")):
+        return False
+    return quote(value, safe=LEGACY_STATS_PATH_SAFE) == value
+
+
 def _legacy_stats_path(value):
-    # Slashes stay literal in legacy paths; percent-encoded slashes are rejected
-    # by the backend legacy routes.
-    return quote(value, safe='/-._~+:')
+    if not _is_safe_legacy_stats_id(value):
+        return None
+    # Slashes stay literal; percent-encoded ids are rejected by the backend
+    # legacy routes.
+    return quote(value, safe=LEGACY_STATS_PATH_SAFE)
 
 
 def _legacy_stats_urls(publisher_key, player_keys, mode, base=None):
-    if mode not in ('openirl_1_5', 'openirl_1_0'):
+    if mode not in ('legacy_sls_1_5', 'legacy_sls_1_0'):
         return []
     base = base or _stats_base_url()
-    if mode == 'openirl_1_5':
-        ids = [key for key in player_keys if isinstance(key, str) and key]
-        if not ids and publisher_key:
+    if mode == 'legacy_sls_1_5':
+        present = [key for key in player_keys if isinstance(key, str) and key]
+        if present:
+            ids = [key for key in present if _is_safe_legacy_stats_id(key)]
+        elif _is_safe_legacy_stats_id(publisher_key):
             ids = [publisher_key]
+        else:
+            ids = []
         urls = []
         for player_id in ids:
-            url = f"{base}/{_legacy_stats_path(player_id)}"
+            path = _legacy_stats_path(player_id)
+            if path is None:
+                continue
+            url = f"{base}/{path}"
             urls.append({
-                'label': _("Legacy OpenIRL 1.5.2 Stats URL"),
+                'label': _("Legacy SLS 1.5.2 Stats URL"),
                 'url': url,
             })
             urls.append({
@@ -260,11 +291,13 @@ def _legacy_stats_urls(publisher_key, player_keys, mode, base=None):
                 'url': f"{url}?legacy=1",
             })
         return urls
-    if publisher_key:
-        return [{
-            'label': _("Legacy OpenIRL 1.0.1 Stats URL"),
-            'url': f"{base}/{_legacy_stats_path(publisher_key)}",
-        }]
+    if _is_safe_legacy_stats_id(publisher_key):
+        path = _legacy_stats_path(publisher_key)
+        if path is not None:
+            return [{
+                'label': _("Legacy SLS 1.0.1 Stats URL"),
+                'url': f"{base}/{path}",
+            }]
     return []
 
 
