@@ -1194,6 +1194,18 @@ class LegacyStatsCompatibilityTests(TestCase):
         self.assertNotContains(response, "Legacy stats URLs")
         self.assertContains(response, "Recommended for new installations.")
 
+    def test_failed_create_without_aliases_keeps_the_alias_field(self):
+        fake, _calls = _api({
+            ("POST", "/api/v1/streams"): (409, {}),
+        })
+        with patch("streams.views.call_api", side_effect=fake):
+            response = Client().post("/en/create-stream/", {
+                "publisher": "pub", "player": "play", "publisher_aliases": "",
+            })
+
+        self.assertContains(response, "Publisher key already exists")
+        self.assertContains(response, 'name="publisher_aliases"')
+
     def test_legacy_sls_1_5_index_shows_player_and_legacy_urls(self):
         slash_stream = dict(STREAM, id=8, publisher_key="pub2", player_keys=["srt-handy/play_123456"])
         fake, _calls = _api({
@@ -1212,7 +1224,7 @@ class LegacyStatsCompatibilityTests(TestCase):
         self.assertNotContains(response, "https://stats.example:8080/stats/srt-handy/play_123456?legacy=1".replace("?", "&amp;"))
         self.assertContains(response, "Legacy SLS 1.5.2 Stats URL")
         self.assertContains(response, "Legacy SLS Stats URL (legacy=1)")
-        self.assertNotContains(response, "https://stats.example:8080/stats/pub\n")
+        self.assertNotContains(response, "https://stats.example:8080/stats/pub")
 
     def test_legacy_sls_1_0_index_shows_publisher_url(self):
         fake, _calls = _api({
