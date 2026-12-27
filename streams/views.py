@@ -116,6 +116,17 @@ def _is_safe_endpoint(endpoint):
     return '..' not in endpoint and '//' not in endpoint
 
 
+def _send_preserving_encoded_path(method, url, data, headers):
+    # Requests decodes %2E during URL preparation; override after preparing so
+    # a single-dot player key reaches the individual-player route unchanged.
+    prepared = requests.Request(
+        method, "http://localhost/", json=data, headers=headers
+    ).prepare()
+    prepared.url = url
+    with requests.Session() as session:
+        return session.send(prepared, timeout=5)
+
+
 def call_api(method, endpoint, data=None):
     if not _is_safe_endpoint(endpoint):
         return None, "Invalid endpoint"
@@ -124,7 +135,9 @@ def call_api(method, endpoint, data=None):
     }
     url = f"{API_URL}{endpoint}"
     try:
-        if method == 'GET':
+        if "/players/%2E" in endpoint:
+            response = _send_preserving_encoded_path(method, url, data, headers)
+        elif method == 'GET':
             response = requests.get(url, headers=headers, timeout=5)
         elif method == 'POST':
             response = requests.post(url, json=data, headers=headers, timeout=5)
@@ -230,7 +243,8 @@ def _stats_base_url():
 
 
 def _player_api_endpoint(stream_id, player_key):
-    return f'{API_STREAMS_ENDPOINT}/{int(stream_id)}/players/{quote(player_key, safe="")}'
+    encoded_key = '%2E' if player_key == '.' else quote(player_key, safe='')
+    return f'{API_STREAMS_ENDPOINT}/{int(stream_id)}/players/{encoded_key}'
 
 
 def _render_stats_key(request, stream_id, publisher_key, stats_key, created):
