@@ -1,7 +1,7 @@
 import os
 import re
 from pathlib import Path
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 from unittest.mock import Mock, patch
 
 import requests
@@ -1155,10 +1155,10 @@ class LegacyStatsCompatibilityTests(TestCase):
 
     def test_legacy_stats_capability_parses_supported_modes_only(self):
         cases = (
-            ({"supported": True, "enabled": True, "mode": "openirl_1_5"}, "openirl_1_5"),
-            ({"supported": True, "enabled": True, "mode": "openirl_1_0"}, "openirl_1_0"),
-            ({"supported": True, "enabled": False, "mode": "openirl_1_5"}, "disabled"),
-            ({"supported": False, "enabled": True, "mode": "openirl_1_5"}, "disabled"),
+            ({"supported": True, "enabled": True, "mode": "legacy_sls_1_5"}, "legacy_sls_1_5"),
+            ({"supported": True, "enabled": True, "mode": "legacy_sls_1_0"}, "legacy_sls_1_0"),
+            ({"supported": True, "enabled": False, "mode": "legacy_sls_1_5"}, "disabled"),
+            ({"supported": False, "enabled": True, "mode": "legacy_sls_1_5"}, "disabled"),
             ({"supported": True, "enabled": True, "mode": "unknown"}, "disabled"),
             ({"supported": True, "enabled": True}, "disabled"),
             (None, "disabled"),
@@ -1183,7 +1183,7 @@ class LegacyStatsCompatibilityTests(TestCase):
         self.assertContains(response, "https://stats.example:8080/stats?key=")
         self.assertContains(response, "Recommended for new installations.")
         self.assertNotContains(response, "Legacy stats URLs")
-        self.assertNotContains(response, "Legacy OpenIRL")
+        self.assertNotContains(response, "Legacy SLS")
         self.assertFalse(any("publisher-aliases" in call[1] for call in calls))
 
         with patch("streams.views.call_api", side_effect=_api({
@@ -1194,12 +1194,12 @@ class LegacyStatsCompatibilityTests(TestCase):
         self.assertNotContains(response, "Legacy stats URLs")
         self.assertContains(response, "Recommended for new installations.")
 
-    def test_openirl_1_5_index_shows_player_and_legacy_urls(self):
+    def test_legacy_sls_1_5_index_shows_player_and_legacy_urls(self):
         slash_stream = dict(STREAM, id=8, publisher_key="pub2", player_keys=["srt-handy/play_123456"])
         fake, _calls = _api({
             ("GET", "/api/v1/streams"): (200, [STREAM, slash_stream]),
             ("GET", "/api/v1/server"): (200, self._server(
-                stats={"supported": True, "enabled": True, "mode": "openirl_1_5"}
+                stats={"supported": True, "enabled": True, "mode": "legacy_sls_1_5"}
             )),
         })
         with patch("streams.views.call_api", side_effect=fake):
@@ -1210,22 +1210,22 @@ class LegacyStatsCompatibilityTests(TestCase):
         self.assertContains(response, "https://stats.example:8080/stats/play?legacy=1")
         self.assertContains(response, "https://stats.example:8080/stats/srt-handy/play_123456")
         self.assertNotContains(response, "https://stats.example:8080/stats/srt-handy/play_123456?legacy=1".replace("?", "&amp;"))
-        self.assertContains(response, "Legacy OpenIRL 1.5.2 Stats URL")
+        self.assertContains(response, "Legacy SLS 1.5.2 Stats URL")
         self.assertContains(response, "Legacy SLS Stats URL (legacy=1)")
         self.assertNotContains(response, "https://stats.example:8080/stats/pub\n")
 
-    def test_openirl_1_0_index_shows_publisher_url(self):
+    def test_legacy_sls_1_0_index_shows_publisher_url(self):
         fake, _calls = _api({
             ("GET", "/api/v1/streams"): (200, [STREAM]),
             ("GET", "/api/v1/server"): (200, self._server(
-                stats={"supported": True, "enabled": True, "mode": "openirl_1_0"}
+                stats={"supported": True, "enabled": True, "mode": "legacy_sls_1_0"}
             )),
         })
         with patch("streams.views.call_api", side_effect=fake):
             response = Client().get("/en/")
 
         self.assertContains(response, "https://stats.example:8080/stats/pub")
-        self.assertContains(response, "Legacy OpenIRL 1.0.1 Stats URL")
+        self.assertContains(response, "Legacy SLS 1.0.1 Stats URL")
         self.assertNotContains(response, "https://stats.example:8080/stats/play")
         self.assertContains(response, "https://stats.example:8080/stats?key=")
 
@@ -1270,7 +1270,7 @@ class LegacyStatsCompatibilityTests(TestCase):
         created = {"id": 3, "publisher_key": "live_ok", "stats_key": "sts_secret", "player_keys": ["play_ok"]}
         fake, calls = _api({
             ("GET", "/api/v1/server"): (200, self._server(
-                stats={"supported": True, "enabled": True, "mode": "openirl_1_5"}
+                stats={"supported": True, "enabled": True, "mode": "legacy_sls_1_5"}
             )),
             ("POST", "/api/v1/streams"): (201, created),
         })
@@ -1283,17 +1283,17 @@ class LegacyStatsCompatibilityTests(TestCase):
         self.assertContains(response, "Recommended for new installations.")
         self.assertContains(response, "https://stats.example:8080/stats/play_ok")
         self.assertContains(response, "https://stats.example:8080/stats/play_ok?legacy=1")
-        self.assertContains(response, "Legacy OpenIRL 1.5.2 Stats URL")
+        self.assertContains(response, "Legacy SLS 1.5.2 Stats URL")
         self.assertContains(response, "Legacy SLS Stats URL (legacy=1)")
         self.assertEqual(calls[0][:2], ("POST", "/api/v1/streams"))
         self.assertEqual(calls[1], ("GET", "/api/v1/server", None))
 
-    def test_rotate_stats_key_shows_openirl_1_0_publisher_url(self):
+    def test_rotate_stats_key_shows_legacy_sls_1_0_publisher_url(self):
         fake, calls = _api({
             ("POST", "/api/v1/streams/7/rotate-stats-key"): (200, {"id": 7, "stats_key": "sts_new"}),
             ("GET", "/api/v1/streams/7"): (200, STREAM),
             ("GET", "/api/v1/server"): (200, self._server(
-                stats={"supported": True, "enabled": True, "mode": "openirl_1_0"}
+                stats={"supported": True, "enabled": True, "mode": "legacy_sls_1_0"}
             )),
         })
         with patch("streams.views.call_api", side_effect=fake):
@@ -1301,15 +1301,15 @@ class LegacyStatsCompatibilityTests(TestCase):
 
         self.assertContains(response, "stats?key=sts_new")
         self.assertContains(response, "https://stats.example:8080/stats/pub")
-        self.assertContains(response, "Legacy OpenIRL 1.0.1 Stats URL")
+        self.assertContains(response, "Legacy SLS 1.0.1 Stats URL")
         self.assertNotContains(response, "https://stats.example:8080/stats/play")
         self.assertEqual(calls[-1][:2], ("GET", "/api/v1/server"))
 
     def test_legacy_stats_texts_are_translated_in_both_catalogs(self):
         msgids = (
-            "Legacy OpenIRL 1.5.2 Stats URL",
+            "Legacy SLS 1.5.2 Stats URL",
             "Legacy SLS Stats URL (legacy=1)",
-            "Legacy OpenIRL 1.0.1 Stats URL",
+            "Legacy SLS 1.0.1 Stats URL",
             "Recommended for new installations.",
             "Legacy stats URLs",
         )
@@ -1324,3 +1324,69 @@ class LegacyStatsCompatibilityTests(TestCase):
         for alias in ("example.com:8080/feed", "live/feed~1", "live/feed:1", "live/feed+1"):
             with self.subTest(alias=alias):
                 self.assertFalse(views._is_valid_publisher_alias(alias))
+
+    def test_legacy_stats_urls_suppress_ids_clients_would_normalize_or_encode(self):
+        stream = dict(
+            STREAM,
+            id=9,
+            publisher_key=".",
+            player_keys=[".", "..", "a//b", "bad key", "a%2Fb", "ok/path"],
+        )
+        fake, _calls = _api({
+            ("GET", "/api/v1/streams"): (200, [stream]),
+            ("GET", "/api/v1/server"): (200, self._server(
+                stats={"supported": True, "enabled": True, "mode": "legacy_sls_1_5"}
+            )),
+        })
+        with patch("streams.views.call_api", side_effect=fake):
+            response = Client().get("/en/")
+
+        self.assertContains(response, "https://stats.example:8080/stats?key=")
+        self.assertContains(response, "https://stats.example:8080/stats/ok/path")
+        self.assertContains(response, "https://stats.example:8080/stats/ok/path?legacy=1")
+        self.assertNotContains(response, "https://stats.example:8080/stats/.")
+        self.assertNotContains(response, "https://stats.example:8080/stats/..")
+        self.assertNotContains(response, "https://stats.example:8080/stats/a//b")
+        self.assertNotContains(response, "https://stats.example:8080/stats/bad")
+        self.assertNotContains(response, "https://stats.example:8080/stats/a%2Fb")
+
+    def test_legacy_stats_urls_stay_stable_in_real_http_client_path_processing(self):
+        urls = views._legacy_stats_urls(
+            ".",
+            [".", "..", "ok/path", "bad key", "a%2Fb", "a//b"],
+            "legacy_sls_1_5",
+            "https://stats.example:8080/stats",
+        )
+        rendered = [item["url"] for item in urls]
+        self.assertEqual(
+            rendered,
+            [
+                "https://stats.example:8080/stats/ok/path",
+                "https://stats.example:8080/stats/ok/path?legacy=1",
+            ],
+        )
+        prepared = requests.Request("GET", rendered[0]).prepare().url
+        self.assertEqual(urlsplit(prepared).path, "/stats/ok/path")
+        self.assertEqual(urlsplit(prepared).query, "")
+        # An actual HTTP client normalizes a single-dot path away, proving why
+        # such ids must not produce a copied legacy URL.
+        normalized = requests.Request(
+            "GET", "https://stats.example:8080/stats/.?legacy=1"
+        ).prepare().url
+        self.assertEqual(urlsplit(normalized).path, "/stats/")
+        self.assertEqual(views._legacy_stats_urls(
+            ".", [], "legacy_sls_1_0", "https://stats.example:8080/stats"
+        ), [])
+
+    def test_legacy_stats_urls_suppress_unsafe_publisher_in_1_0_mode(self):
+        fake, _calls = _api({
+            ("GET", "/api/v1/streams"): (200, [dict(STREAM, publisher_key=".")]),
+            ("GET", "/api/v1/server"): (200, self._server(
+                stats={"supported": True, "enabled": True, "mode": "legacy_sls_1_0"}
+            )),
+        })
+        with patch("streams.views.call_api", side_effect=fake):
+            response = Client().get("/en/")
+        self.assertContains(response, "https://stats.example:8080/stats?key=")
+        self.assertNotContains(response, "https://stats.example:8080/stats/.")
+        self.assertNotContains(response, "Legacy SLS 1.0.1 Stats URL")

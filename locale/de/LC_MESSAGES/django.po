@@ -268,14 +268,14 @@ msgstr "Publisher-Alias hinzufügen"
 msgid "Use non-empty path segments with letters, numbers, underscores, hyphens or dots. Maximum 256 characters; dot segments, consecutive dots, percent encoding, backslashes, whitespace and wildcards are not allowed."
 msgstr "Verwende nicht leere Pfadsegmente mit Buchstaben, Zahlen, Unterstrichen, Bindestrichen oder Punkten. Maximal 256 Zeichen; Punktsegmente, aufeinanderfolgende Punkte, Prozentkodierung, Backslashes, Leerräume und Platzhalter sind nicht erlaubt."
 
-msgid "Legacy OpenIRL 1.5.2 Stats URL"
-msgstr "Legacy-OpenIRL-1.5.2-Statistik-URL"
+msgid "Legacy SLS 1.5.2 Stats URL"
+msgstr "Legacy-SLS-1.5.2-Statistik-URL"
 
 msgid "Legacy SLS Stats URL (legacy=1)"
 msgstr "Legacy-SLS-Statistik-URL (legacy=1)"
 
-msgid "Legacy OpenIRL 1.0.1 Stats URL"
-msgstr "Legacy-OpenIRL-1.0.1-Statistik-URL"
+msgid "Legacy SLS 1.0.1 Stats URL"
+msgstr "Legacy-SLS-1.0.1-Statistik-URL"
 
 msgid "Recommended for new installations."
 msgstr "Für neue Installationen empfohlen."
