@@ -571,6 +571,30 @@ class InputValidationTests(TestCase):
         ])
 
     @override_settings(REQUIRE_LOGIN=False)
+    def test_delete_player_encodes_a_single_dot_when_building_the_request(self):
+        fake, calls = _api({
+            ("DELETE", "/api/v1/streams/7/players/%2E"): (204, {}),
+        })
+        with patch("streams.views.call_api", side_effect=fake):
+            response = Client().post("/en/delete-player/7/", {"player_key": "."})
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(calls, [("DELETE", "/api/v1/streams/7/players/%2E", None)])
+
+    def test_call_api_preserves_an_encoded_dot_segment_beyond_requests_preparation(self):
+        response = Mock(status_code=204, content=b"")
+        response.json.return_value = {}
+        with patch(
+            "streams.views.requests.Session.send", autospec=True, return_value=response
+        ) as send:
+            code, _ = views.call_api("DELETE", "/api/v1/streams/7/players/%2E")
+
+        self.assertEqual(code, 204)
+        prepared = send.call_args.args[1]
+        self.assertEqual(prepared.path_url, "/api/v1/streams/7/players/%2E")
+        self.assertTrue(prepared.url.endswith("/api/v1/streams/7/players/%2E"))
+
+    @override_settings(REQUIRE_LOGIN=False)
     def test_add_player_preserves_imported_slash_player_keys(self):
         stream = dict(STREAM, player_keys=["srt-handy/live_123456"])
         fake, calls = _api({
@@ -872,6 +896,21 @@ class LegacyPublisherAliasTests(TestCase):
 
         self.assertContains(response, "supported by the server but disabled")
         self.assertNotContains(response, 'name="publisher_aliases"')
+
+    def test_index_browser_pattern_matches_slash_and_full_alias_length_rules(self):
+        fake, _calls = _api({
+            ("GET", "/api/v1/streams"): (200, [STREAM]),
+            ("GET", "/api/v1/server"): (200, self.ENABLED),
+            ("GET", "/api/v1/streams/7/publisher-aliases"): (200, []),
+        })
+        with patch("streams.views.call_api", side_effect=fake):
+            response = Client().get("/en/")
+
+        content = response.content.decode()
+        pattern = re.search(r'name="alias"[^>]*pattern="([^"]+)"', content).group(1)
+        self.assertIsNotNone(re.fullmatch(pattern, "group/" + "x" * 201))
+        self.assertIsNone(re.fullmatch(pattern, "single-token"))
+        self.assertIsNone(re.fullmatch(pattern, "group//feed"))
 
     def test_enabled_index_lists_safe_alias_metadata_and_numeric_delete(self):
         aliases = [{"id": 11, "alias_hint": "srt-h…3456", "created_at": "2026-12-27T10:00:00Z"}]
