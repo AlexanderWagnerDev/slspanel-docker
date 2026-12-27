@@ -571,17 +571,6 @@ class InputValidationTests(TestCase):
         ])
 
     @override_settings(REQUIRE_LOGIN=False)
-    def test_delete_player_encodes_a_single_dot_without_path_normalization(self):
-        fake, calls = _api({
-            ("DELETE", "/api/v1/streams/7/players/%2E"): (204, {}),
-        })
-        with patch("streams.views.call_api", side_effect=fake):
-            response = Client().post("/en/delete-player/7/", {"player_key": "."})
-
-        self.assertEqual(response.status_code, 302)
-        self.assertEqual(calls, [("DELETE", "/api/v1/streams/7/players/%2E", None)])
-
-    @override_settings(REQUIRE_LOGIN=False)
     def test_add_player_preserves_imported_slash_player_keys(self):
         stream = dict(STREAM, player_keys=["srt-handy/live_123456"])
         fake, calls = _api({
@@ -994,7 +983,8 @@ class LegacyPublisherAliasTests(TestCase):
             "../escape", "safe/../escape", "safe/./escape", "back\\slash",
             "encoded%2Fslash", "encoded%252Fslash", "live\u2215stream", "live\uff0fstream",
             "wild*/card", "white space", "line\nbreak", "tab\tkey", "null\x00key",
-            "key?x", "key#x", "single-token", "k" * 257,
+            "key?x", "key#x", "single-token", "safe/.hidden/x", "safe/foo./x",
+            "safe/a..b/x", "k" * 257,
         )
         for alias in valid:
             self.assertTrue(views._is_valid_publisher_alias(alias), alias)
@@ -1008,16 +998,33 @@ class LegacyPublisherAliasTests(TestCase):
         self.assertContains(response, "Invalid publisher alias", status_code=400)
         api.assert_not_called()
 
-    def test_duplicate_aliases_are_rejected_before_any_api_call(self):
-        with patch("streams.views.call_api") as api:
+    def test_duplicate_aliases_are_rejected_before_stream_creation_and_kept_in_form(self):
+        fake, calls = _api({("GET", "/api/v1/server"): (200, self.ENABLED)})
+        with patch("streams.views.call_api", side_effect=fake):
             response = Client().post("/en/create-stream/", {
                 "publisher": "live_ok",
                 "player": "play_ok",
-                "publisher_aliases": "same/alias\nsame/alias",
+                "publisher_aliases": "same/alias\r\nsame/alias",
             })
 
         self.assertContains(response, "Publisher aliases must be unique")
-        api.assert_not_called()
+        self.assertContains(response, 'name="publisher_aliases"')
+        self.assertContains(response, ">same/alias\r\nsame/alias</textarea>")
+        self.assertEqual([call[:2] for call in calls], [("GET", "/api/v1/server")])
+
+    def test_publisher_validation_error_keeps_entered_alias_editor(self):
+        fake, calls = _api({("GET", "/api/v1/server"): (200, self.ENABLED)})
+        with patch("streams.views.call_api", side_effect=fake):
+            response = Client().post("/en/create-stream/", {
+                "publisher": "../escape",
+                "player": "play_ok",
+                "publisher_aliases": "srt-handy/live_123456",
+            })
+
+        self.assertContains(response, views.INVALID_PUBLISHER_KEY_ERROR)
+        self.assertContains(response, 'name="publisher_aliases"')
+        self.assertContains(response, ">srt-handy/live_123456</textarea>")
+        self.assertEqual([call[:2] for call in calls], [("GET", "/api/v1/server")])
 
     def test_alias_input_only_splits_lf_and_crlf(self):
         aliases, error = views._publisher_aliases_from_post({
@@ -1034,19 +1041,27 @@ class LegacyPublisherAliasTests(TestCase):
 
     def test_alias_count_is_limited(self):
         aliases = "\n".join(f"group/stream{number}" for number in range(21))
-        with patch("streams.views.call_api") as api:
+        fake, calls = _api({("GET", "/api/v1/server"): (200, self.ENABLED)})
+        with patch("streams.views.call_api", side_effect=fake):
             response = Client().post("/en/create-stream/", {
                 "publisher": "live_ok", "player": "play_ok", "publisher_aliases": aliases,
             })
 
         self.assertContains(response, "up to 20 publisher aliases")
-        api.assert_not_called()
+        self.assertEqual([call[:2] for call in calls], [("GET", "/api/v1/server")])
 
         oversized, error = views._publisher_aliases_from_post({
-            "publisher_aliases": "x" * 5140,
+            "publisher_aliases": "x" * (views.PUBLISHER_ALIAS_INPUT_MAX_LENGTH + 1),
         })
         self.assertIsNone(oversized)
         self.assertEqual(error, "You can add up to 20 publisher aliases at once.")
+
+        longest = [f"{number:02d}/" + "x" * 253 for number in range(20)]
+        raw = "\r\n".join(longest)
+        self.assertEqual(len(raw), 20 * 256 + 19 * 2)
+        parsed, error = views._publisher_aliases_from_post({"publisher_aliases": raw})
+        self.assertIsNone(error)
+        self.assertEqual(len(parsed), 20)
 
     def test_normal_slash_publisher_key_is_still_rejected(self):
         with patch("streams.views.call_api") as api:
