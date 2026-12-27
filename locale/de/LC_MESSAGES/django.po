@@ -216,3 +216,54 @@ msgstr "Stats-Key-Hinweis"
 
 msgid "NOALBS publisher name"
 msgstr "NOALBS-Publisher-Name"
+
+msgid "Invalid publisher alias. Use 1–256 characters in non-empty path segments containing only letters, numbers, underscores, hyphens or dots. Dot segments, consecutive dots, percent encoding, backslashes, whitespace and wildcards are not allowed."
+msgstr "Ungültiger Publisher-Alias. Verwende 1–256 Zeichen in nicht leeren Pfadsegmenten, die nur Buchstaben, Zahlen, Unterstriche, Bindestriche oder Punkte enthalten. Punktsegmente, aufeinanderfolgende Punkte, Prozentkodierung, Backslashes, Leerräume und Platzhalter sind nicht erlaubt."
+
+msgid "Publisher key or alias already exists or conflicts with another key."
+msgstr "Publisher-Key oder Publisher-Alias existiert bereits oder steht in Konflikt mit einem anderen Key."
+
+msgid "Legacy publisher aliases are not supported or enabled on this server."
+msgstr "Legacy-Publisher-Aliase werden von diesem Server nicht unterstützt oder sind nicht aktiviert."
+
+msgid "Legacy publisher aliases are supported by the server but disabled in its configuration."
+msgstr "Der Server unterstützt Legacy-Publisher-Aliase, sie sind jedoch in seiner Konfiguration deaktiviert."
+
+msgid "You can add up to 20 publisher aliases at once."
+msgstr "Du kannst höchstens 20 Publisher-Aliase gleichzeitig hinzufügen."
+
+msgid "Publisher aliases must be unique."
+msgstr "Publisher-Aliase müssen eindeutig sein."
+
+msgid "Failed to add publisher alias."
+msgstr "Publisher-Alias konnte nicht hinzugefügt werden."
+
+msgid "Failed to delete publisher alias."
+msgstr "Publisher-Alias konnte nicht gelöscht werden."
+
+msgid "Legacy publisher aliases (optional)"
+msgstr "Legacy-Publisher-Aliase (optional)"
+
+msgid "One alias per line, up to 20. Use non-empty path segments with letters, numbers, underscores, hyphens or dots. Maximum 256 characters per alias; dot segments, consecutive dots, percent encoding, backslashes, whitespace and wildcards are not allowed."
+msgstr "Ein Alias pro Zeile, höchstens 20. Verwende nicht leere Pfadsegmente mit Buchstaben, Zahlen, Unterstrichen, Bindestrichen oder Punkten. Maximal 256 Zeichen pro Alias; Punktsegmente, aufeinanderfolgende Punkte, Prozentkodierung, Backslashes, Leerräume und Platzhalter sind nicht erlaubt."
+
+msgid "Legacy publisher aliases"
+msgstr "Legacy-Publisher-Aliase"
+
+msgid "Failed to load publisher aliases."
+msgstr "Publisher-Aliase konnten nicht geladen werden."
+
+msgid "Alias hint"
+msgstr "Alias-Hinweis"
+
+msgid "Created"
+msgstr "Erstellt"
+
+msgid "No publisher aliases found"
+msgstr "Keine Publisher-Aliase gefunden"
+
+msgid "Add publisher alias"
+msgstr "Publisher-Alias hinzufügen"
+
+msgid "Use non-empty path segments with letters, numbers, underscores, hyphens or dots. Maximum 256 characters; dot segments, consecutive dots, percent encoding, backslashes, whitespace and wildcards are not allowed."
+msgstr "Verwende nicht leere Pfadsegmente mit Buchstaben, Zahlen, Unterstrichen, Bindestrichen oder Punkten. Maximal 256 Zeichen; Punktsegmente, aufeinanderfolgende Punkte, Prozentkodierung, Backslashes, Leerräume und Platzhalter sind nicht erlaubt."
