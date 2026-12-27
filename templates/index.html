@@ -100,7 +100,7 @@
                     {% csrf_token %}
                     <label for="alias-{{ stream.id }}" class="form-label">{% trans 'Add publisher alias' %}</label>
                     <input type="text" class="form-control" id="alias-{{ stream.id }}" name="alias" required
-                           maxlength="256" pattern="(?=.*/)(?!.*\.\.)(?!.*(?:^|/)\.(?:/|$))[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*(?:/[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*)*"
+                           maxlength="256" pattern="(?=.*/)(?!.*\.\.)(?!.*(?:^|/)\.(?:/|$))[A-Za-z0-9_\-]+(?:\.[A-Za-z0-9_\-]+)*(?:/[A-Za-z0-9_\-]+(?:\.[A-Za-z0-9_\-]+)*)*"
                            title="{% trans 'Use non-empty path segments with letters, numbers, underscores, hyphens or dots. Maximum 256 characters; dot segments, consecutive dots, percent encoding, backslashes, whitespace and wildcards are not allowed.' %}">
                     <button type="submit" class="btn btn-primary mt-2">{% trans 'Add publisher alias' %}</button>
                 </form>
