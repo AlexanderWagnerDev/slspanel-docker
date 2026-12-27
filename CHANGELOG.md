@@ -3,6 +3,22 @@
 Notable changes to SLSPanel. Releases up to 0.0.21 are also described on the
 [releases page](https://github.com/AlexanderWagnerDev/slspanel-docker/releases).
 
+## 0.1.1 - 2026-12-27
+
+### Added
+
+- Path-based publisher ids of the old SRT Live Server (for example `live/stream1`)
+  can be added to a stream, listed and deleted as legacy publisher aliases.
+- Legacy statistics URLs next to the recommended ones.
+- Both appear only when sls-srtla v0.1.5 or later reports the matching option as
+  enabled (`[compatibility]`, off by default). Older servers keep working.
+
+### Fixed
+
+- Imported player keys that contain slashes are displayed, linked and deleted
+  correctly.
+- Player keys no longer appear in the log when a player API request fails.
+
 ## 0.1.0 - 2026-12-26
 
 ### Breaking changes

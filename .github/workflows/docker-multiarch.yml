@@ -40,8 +40,8 @@ jobs:
           push: true
           tags: |
             alexanderwagnerdev/slspanel:latest
-            alexanderwagnerdev/slspanel:v0.1.0
-            alexanderwagnerdev/slspanel:0.1.0
+            alexanderwagnerdev/slspanel:v0.1.1
+            alexanderwagnerdev/slspanel:0.1.1
             ghcr.io/alexanderwagnerdev/slspanel:latest
-            ghcr.io/alexanderwagnerdev/slspanel:v0.1.0
-            ghcr.io/alexanderwagnerdev/slspanel:0.1.0
+            ghcr.io/alexanderwagnerdev/slspanel:v0.1.1
+            ghcr.io/alexanderwagnerdev/slspanel:0.1.1
