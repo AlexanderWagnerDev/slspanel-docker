@@ -28,6 +28,7 @@
         {{ stats_url }}
     </button>
     <span class="copy-feedback"></span><br>
+    <small class="text-muted">{% trans "Recommended for new installations." %}</small><br>
     <strong>{% trans "Stats URL (SLS / NOALBS SrtLiveServer)" %}:</strong>
     <button type="button" class="copy-button blur-text" data-url="{{ stats_url_sls }}"
           onclick="copyToClipboard(this)" onkeyup="if(event.key==='Enter') copyToClipboard(this)">
@@ -41,6 +42,17 @@
         {{ stats_url_openirl }}
     </button>
     <span class="copy-feedback"></span><br>
+    {% if legacy_stats_urls %}
+    <h5 class="mt-4">{% trans "Legacy stats URLs" %}</h5>
+    {% for item in legacy_stats_urls %}
+    <strong>{{ item.label }}:</strong>
+    <button type="button" class="copy-button blur-text" data-url="{{ item.url }}"
+          onclick="copyToClipboard(this)" onkeyup="if(event.key==='Enter') copyToClipboard(this)">
+        {{ item.url }}
+    </button>
+    <span class="copy-feedback"></span><br>
+    {% endfor %}
+    {% endif %}
     <a href="{% url 'streams:index' %}" class="btn btn-primary mt-4">{% trans "Back to streams" %}</a>
 </div>
 {% endblock %}
