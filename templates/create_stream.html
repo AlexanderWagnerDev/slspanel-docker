@@ -19,6 +19,17 @@
                    aria-describedby="player_help" {% include "stream_key_attrs.html" %}>
             {% include "stream_key_hint.html" with hint_id="player_help" %}
         </div>
+        {% if legacy_aliases_supported and not legacy_aliases_enabled %}
+        <div class="alert alert-info">{{ legacy_aliases_disabled_status }}</div>
+        {% endif %}
+        {% if legacy_aliases_enabled %}
+        <div class="mb-4">
+            <label for="publisher_aliases" class="form-label fw-bold">{% trans "Legacy publisher aliases (optional)" %}</label>
+            <textarea class="form-control" id="publisher_aliases" name="publisher_aliases" rows="3"
+                      maxlength="{{ publisher_alias_input_maxlength }}" spellcheck="false" aria-describedby="publisher_aliases_help">{{ publisher_aliases_text }}</textarea>
+            <div id="publisher_aliases_help" class="form-text">{% trans "One alias per line, up to 20. Use non-empty path segments with letters, numbers, underscores, hyphens or dots. Maximum 256 characters per alias; dot segments, consecutive dots, percent encoding, backslashes, whitespace and wildcards are not allowed." %}</div>
+        </div>
+        {% endif %}
         <div class="mb-4">
             <label for="description" class="form-label fw-bold">{% trans "Description" %}</label>
             <input type="text" class="form-control form-control-lg" id="description" name="description">

@@ -216,3 +216,69 @@ msgstr "Stats key hint"
 
 msgid "NOALBS publisher name"
 msgstr "NOALBS publisher name"
+
+msgid "Invalid publisher alias. Use 1–256 characters in non-empty path segments containing only letters, numbers, underscores, hyphens or dots. Dot segments, consecutive dots, percent encoding, backslashes, whitespace and wildcards are not allowed."
+msgstr "Invalid publisher alias. Use 1–256 characters in non-empty path segments containing only letters, numbers, underscores, hyphens or dots. Dot segments, consecutive dots, percent encoding, backslashes, whitespace and wildcards are not allowed."
+
+msgid "Publisher key or alias already exists or conflicts with another key."
+msgstr "Publisher key or alias already exists or conflicts with another key."
+
+msgid "Legacy publisher aliases are not supported or enabled on this server."
+msgstr "Legacy publisher aliases are not supported or enabled on this server."
+
+msgid "Legacy publisher aliases are supported by the server but disabled in its configuration."
+msgstr "Legacy publisher aliases are supported by the server but disabled in its configuration."
+
+msgid "You can add up to 20 publisher aliases at once."
+msgstr "You can add up to 20 publisher aliases at once."
+
+msgid "Publisher aliases must be unique."
+msgstr "Publisher aliases must be unique."
+
+msgid "Failed to add publisher alias."
+msgstr "Failed to add publisher alias."
+
+msgid "Failed to delete publisher alias."
+msgstr "Failed to delete publisher alias."
+
+msgid "Legacy publisher aliases (optional)"
+msgstr "Legacy publisher aliases (optional)"
+
+msgid "One alias per line, up to 20. Use non-empty path segments with letters, numbers, underscores, hyphens or dots. Maximum 256 characters per alias; dot segments, consecutive dots, percent encoding, backslashes, whitespace and wildcards are not allowed."
+msgstr "One alias per line, up to 20. Use non-empty path segments with letters, numbers, underscores, hyphens or dots. Maximum 256 characters per alias; dot segments, consecutive dots, percent encoding, backslashes, whitespace and wildcards are not allowed."
+
+msgid "Legacy publisher aliases"
+msgstr "Legacy publisher aliases"
+
+msgid "Failed to load publisher aliases."
+msgstr "Failed to load publisher aliases."
+
+msgid "Alias hint"
+msgstr "Alias hint"
+
+msgid "Created"
+msgstr "Created"
+
+msgid "No publisher aliases found"
+msgstr "No publisher aliases found"
+
+msgid "Add publisher alias"
+msgstr "Add publisher alias"
+
+msgid "Use non-empty path segments with letters, numbers, underscores, hyphens or dots. Maximum 256 characters; dot segments, consecutive dots, percent encoding, backslashes, whitespace and wildcards are not allowed."
+msgstr "Use non-empty path segments with letters, numbers, underscores, hyphens or dots. Maximum 256 characters; dot segments, consecutive dots, percent encoding, backslashes, whitespace and wildcards are not allowed."
+
+msgid "Legacy SLS 1.5.2 Stats URL"
+msgstr "Legacy SLS 1.5.2 Stats URL"
+
+msgid "Legacy SLS Stats URL (legacy=1)"
+msgstr "Legacy SLS Stats URL (legacy=1)"
+
+msgid "Legacy SLS 1.0.1 Stats URL"
+msgstr "Legacy SLS 1.0.1 Stats URL"
+
+msgid "Recommended for new installations."
+msgstr "Recommended for new installations."
+
+msgid "Legacy stats URLs"
+msgstr "Legacy stats URLs"
