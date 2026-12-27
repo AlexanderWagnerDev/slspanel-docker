@@ -249,9 +249,10 @@ LEGACY_STATS_PATH_SAFE = "/-._~!$'()*+;=:@"
 def _is_safe_legacy_stats_id(value):
     """Whether a stream key can be used unchanged as a legacy SLS path id.
 
-    The backend legacy route rejects percent-encoding, dot/empty segments and
-    whitespace, and HTTP clients normalize dot segments. Suppress an id that
-    would need encoding or normalization instead of emitting a broken URL.
+    The backend decodes the legacy path once and rejects unsafe ids, while
+    HTTP clients normalize dot segments. Keep emitted URLs literal: suppress
+    an id that would need encoding or normalization instead of emitting a
+    surprising URL.
     """
     if not isinstance(value, str) or not value:
         return False
@@ -268,8 +269,8 @@ def _is_safe_legacy_stats_id(value):
 def _legacy_stats_path(value):
     if not _is_safe_legacy_stats_id(value):
         return None
-    # Slashes stay literal; percent-encoded ids are rejected by the backend
-    # legacy routes.
+    # Slashes stay literal; ids needing encoding are suppressed above, so this
+    # returns the input unchanged.
     return quote(value, safe=LEGACY_STATS_PATH_SAFE)
 
 
