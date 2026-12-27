@@ -20,6 +20,7 @@ logger = logging.getLogger(__name__)
 # sls-srtla REST API (https://github.com/AlexanderWagnerDev/sls-srtla, docs/API.md).
 API_STREAMS_ENDPOINT = '/api/v1/streams'
 API_STATS_ENDPOINT = '/api/v1/stats'
+API_SERVER_ENDPOINT = '/api/v1/server'
 INDEX_ROUTE = 'streams:index'
 LOGIN_ROUTE = 'streams:login'
 CREATE_STREAM_TEMPLATE = 'create_stream.html'
@@ -35,6 +36,18 @@ INVALID_PLAYER_KEY_ERROR = (
     "Invalid player key. Use 1–200 characters containing only letters, numbers, "
     "underscores, hyphens or dots. Slashes and consecutive dots are not allowed."
 )
+INVALID_PUBLISHER_ALIAS_ERROR = (
+    "Invalid publisher alias. Use 1–256 characters in non-empty path segments containing "
+    "only letters, numbers, underscores, hyphens or dots. Dot segments, consecutive dots, percent encoding, "
+    "backslashes, whitespace and wildcards are not allowed."
+)
+PUBLISHER_ALIAS_CONFLICT_ERROR = "Publisher key or alias already exists or conflicts with another key."
+PUBLISHER_ALIASES_DISABLED_ERROR = "Legacy publisher aliases are not supported or enabled on this server."
+PUBLISHER_ALIASES_DISABLED_STATUS = (
+    "Legacy publisher aliases are supported by the server but disabled in its configuration."
+)
+MAX_PUBLISHER_ALIASES = 20
+PUBLISHER_ALIAS_INPUT_MAX_LENGTH = MAX_PUBLISHER_ALIASES * 257 - 1
 
 # Keys created through the panel are restricted to a conservative character set.
 STREAM_KEY_RE = re.compile(r'[A-Za-z0-9_.-]{1,200}')
@@ -72,6 +85,27 @@ def _is_server_key(key):
     )
 
 
+def _is_server_player_key(key):
+    return (
+        isinstance(key, str)
+        and len(key) <= 256
+        and ('/' not in key or all(segment != '.' for segment in key.split('/')))
+        and all(_is_server_key(segment) for segment in key.split('/'))
+    )
+
+
+def _is_valid_publisher_alias(alias):
+    return (
+        isinstance(alias, str)
+        and 1 <= len(alias) <= 256
+        and '/' in alias
+        and all(
+            segment != '.' and _is_valid_stream_key(segment)
+            for segment in alias.split('/')
+        )
+    )
+
+
 def _is_safe_endpoint(endpoint):
     if not isinstance(endpoint, str) or not API_ENDPOINT_RE.fullmatch(endpoint):
         return False
@@ -90,6 +124,8 @@ def call_api(method, endpoint, data=None):
             response = requests.get(url, headers=headers, timeout=5)
         elif method == 'POST':
             response = requests.post(url, json=data, headers=headers, timeout=5)
+        elif method == 'PUT':
+            response = requests.put(url, json=data, headers=headers, timeout=5)
         elif method == 'DELETE':
             response = requests.delete(url, headers=headers, timeout=5)
         else:
@@ -120,6 +156,40 @@ def _fetch_stream(stream_id):
     return res
 
 
+def _legacy_alias_capability():
+    code, res = call_api('GET', API_SERVER_ENDPOINT)
+    if not _ok(code) or not isinstance(res, dict):
+        return False, False
+    capabilities = res.get("capabilities")
+    if not isinstance(capabilities, dict):
+        return False, False
+    capability = capabilities.get("legacy_publisher_aliases")
+    if not isinstance(capability, dict):
+        return False, False
+    if type(capability.get("supported")) is not bool or type(capability.get("enabled")) is not bool:
+        return False, False
+    supported = capability["supported"]
+    enabled = supported and capability["enabled"]
+    return supported, enabled
+
+
+def _fetch_publisher_aliases(stream_id):
+    code, res = call_api(
+        'GET', f'{API_STREAMS_ENDPOINT}/{int(stream_id)}/publisher-aliases'
+    )
+    if not _ok(code) or not isinstance(res, list):
+        return None
+    return [
+        {
+            "id": alias["id"],
+            "alias_hint": alias.get("alias_hint") or "",
+            "created_at": alias.get("created_at") or "",
+        }
+        for alias in res
+        if isinstance(alias, dict) and type(alias.get("id")) is int
+    ]
+
+
 def _player_keys(stream):
     keys = stream.get("player_keys")
     if not isinstance(keys, list):
@@ -136,7 +206,9 @@ def _stream_view(stream):
         "name": stream.get("name") or "",
         "description": description,
         "main_description": description,
-        "player": [{"key": key} for key in _player_keys(stream)],
+        "player": [
+            {"key": key, "url_key": quote(key, safe='')} for key in _player_keys(stream)
+        ],
         "state": stream.get("state") or "",
         "players": stream.get("players") or 0,
         "stats_key_hint": stream.get("stats_key_hint") or "",
@@ -153,11 +225,10 @@ def _stats_base_url():
     return f"{scheme}://{host}:{settings.SLS_STATS_PORT}/stats"
 
 
-def _set_player_keys(stream_id, keys):
-    code, _payload = call_api(
-        'POST', f'{API_STREAMS_ENDPOINT}/{int(stream_id)}/players', {"player_keys": keys}
-    )
-    return code
+def _player_api_endpoint(stream_id, player_key):
+    # A literal dot would be normalized as a path segment instead of a player key.
+    encoded_key = '%2E' if player_key == '.' else quote(player_key, safe='')
+    return f'{API_STREAMS_ENDPOINT}/{int(stream_id)}/players/{encoded_key}'
 
 
 def _render_stats_key(request, stream_id, publisher_key, stats_key, created):
@@ -195,19 +266,27 @@ def logout_view(request):
     return redirect(LOGIN_ROUTE)
 
 
-@require_GET
-@conditional_login_required
-def index(request):
+def _render_index(request, alias_error=None, alias_error_stream_id=None):
     entries = _fetch_streams()
     api_error = entries is None
+    aliases_supported, aliases_enabled = _legacy_alias_capability()
     streams = [_stream_view(entry) for entry in entries or []]
 
     for s in streams:
         s["main_player"] = s["player"][0]["key"] if s["player"] else None
+        if aliases_enabled:
+            aliases = _fetch_publisher_aliases(s["id"])
+            s["publisher_aliases"] = aliases or []
+            s["publisher_aliases_error"] = aliases is None
 
     context = {
         'streams': streams,
         'api_error': api_error,
+        'legacy_aliases_supported': aliases_supported,
+        'legacy_aliases_enabled': aliases_enabled,
+        'legacy_aliases_disabled_status': _(PUBLISHER_ALIASES_DISABLED_STATUS),
+        'alias_error': alias_error,
+        'alias_error_stream_id': alias_error_stream_id,
         'srt_publish_port': settings.SRT_PUBLISH_PORT,
         'srt_player_port': settings.SRT_PLAYER_PORT,
         'srtla_publish_port': settings.SRTLA_PUBLISH_PORT,
@@ -215,6 +294,12 @@ def index(request):
         'stats_base_url': _stats_base_url(),
     }
     return render(request, 'index.html', context)
+
+
+@require_GET
+@conditional_login_required
+def index(request):
+    return _render_index(request)
 
 
 @require_GET
@@ -260,6 +345,25 @@ def sls_stats(request, publisher_key):
     return JsonResponse(data)
 
 
+def _publisher_aliases_from_post(post):
+    raw_aliases = post.get("publisher_aliases", "") or ""
+    if not isinstance(raw_aliases, str) or len(raw_aliases) > PUBLISHER_ALIAS_INPUT_MAX_LENGTH:
+        return None, _("You can add up to 20 publisher aliases at once.")
+    aliases = []
+    for alias in raw_aliases.split('\n'):
+        if alias.endswith('\r'):
+            alias = alias[:-1]
+        if alias:
+            aliases.append(alias)
+    if len(aliases) > MAX_PUBLISHER_ALIASES:
+        return None, _("You can add up to 20 publisher aliases at once.")
+    if any(not _is_valid_publisher_alias(alias) for alias in aliases):
+        return None, _(INVALID_PUBLISHER_ALIAS_ERROR)
+    if len(set(aliases)) != len(aliases):
+        return None, _("Publisher aliases must be unique.")
+    return aliases, None
+
+
 def _new_stream_payload(post):
     """The POST /api/v1/streams body for the create form, or an error message."""
     publisher_key = post.get("publisher") or 'live_' + secrets.token_hex(16)
@@ -282,10 +386,32 @@ def _new_stream_payload(post):
 @conditional_login_required
 def create_stream(request):
     if request.method != "POST":
-        return render(request, CREATE_STREAM_TEMPLATE)
+        supported, enabled = _legacy_alias_capability()
+        return render(request, CREATE_STREAM_TEMPLATE, {
+            'legacy_aliases_supported': supported,
+            'legacy_aliases_enabled': enabled,
+            'legacy_aliases_disabled_status': _(PUBLISHER_ALIASES_DISABLED_STATUS),
+        })
+
     data, error = _new_stream_payload(request.POST)
     if error:
         return render(request, CREATE_STREAM_TEMPLATE, {'error': error})
+    aliases, error = _publisher_aliases_from_post(request.POST)
+    if error:
+        return render(request, CREATE_STREAM_TEMPLATE, {'error': error, 'data': data})
+
+    supported = enabled = False
+    if aliases:
+        supported, enabled = _legacy_alias_capability()
+        if not enabled:
+            return render(request, CREATE_STREAM_TEMPLATE, {
+                'error': _(PUBLISHER_ALIASES_DISABLED_ERROR),
+                'data': data,
+                'legacy_aliases_supported': supported,
+                'legacy_aliases_disabled_status': _(PUBLISHER_ALIASES_DISABLED_STATUS),
+            })
+        data["publisher_aliases"] = aliases
+
     code, payload = call_api('POST', API_STREAMS_ENDPOINT, data)
     if _ok(code) and isinstance(payload, dict) and payload.get("stats_key"):
         return _render_stats_key(
@@ -297,8 +423,17 @@ def create_stream(request):
         )
     if _ok(code):
         return redirect(INDEX_ROUTE)
-    error = _("Publisher key already exists") if code == 409 else _(API_ERROR)
-    return render(request, CREATE_STREAM_TEMPLATE, {'error': error, 'data': data})
+    if code == 409:
+        error = _(PUBLISHER_ALIAS_CONFLICT_ERROR) if aliases else _("Publisher key already exists")
+    else:
+        error = _(API_ERROR)
+    return render(request, CREATE_STREAM_TEMPLATE, {
+        'error': error,
+        'data': data,
+        'legacy_aliases_supported': supported,
+        'legacy_aliases_enabled': enabled,
+        'legacy_aliases_disabled_status': _(PUBLISHER_ALIASES_DISABLED_STATUS),
+    })
 
 
 @require_http_methods(["GET", "POST"])
@@ -328,10 +463,10 @@ def add_player(request):
                 'publisher_key': stream.get("publisher_key", ""),
                 'player_key': player_key,
             })
-        keys = _player_keys(stream)
-        if player_key not in keys:
-            keys.append(player_key)
-        if _ok(_set_player_keys(stream_id, keys)):
+        code, _payload = call_api(
+            'PUT', _player_api_endpoint(stream_id, player_key), {}
+        )
+        if _ok(code):
             return redirect(INDEX_ROUTE)
         return render(request, ADD_PLAYER_TEMPLATE, {
             'error': _(API_ERROR),
@@ -349,6 +484,42 @@ def add_player(request):
 
 @require_POST
 @conditional_login_required
+def add_publisher_alias(request, stream_id):
+    alias = request.POST.get("alias")
+    if not _is_valid_publisher_alias(alias):
+        return HttpResponseBadRequest(_(INVALID_PUBLISHER_ALIAS_ERROR))
+    supported, enabled = _legacy_alias_capability()
+    if not supported or not enabled:
+        return HttpResponseBadRequest(_(PUBLISHER_ALIASES_DISABLED_ERROR))
+
+    code, _payload = call_api(
+        'POST',
+        f'{API_STREAMS_ENDPOINT}/{int(stream_id)}/publisher-aliases',
+        {"alias": alias},
+    )
+    if code == 201:
+        return redirect(INDEX_ROUTE)
+    error = _(PUBLISHER_ALIAS_CONFLICT_ERROR) if code == 409 else _("Failed to add publisher alias.")
+    return _render_index(request, error, stream_id)
+
+
+@require_POST
+@conditional_login_required
+def delete_publisher_alias(request, stream_id, alias_id):
+    supported, enabled = _legacy_alias_capability()
+    if not supported or not enabled:
+        return HttpResponseBadRequest(_(PUBLISHER_ALIASES_DISABLED_ERROR))
+    code, _payload = call_api(
+        'DELETE',
+        f'{API_STREAMS_ENDPOINT}/{int(stream_id)}/publisher-aliases/{int(alias_id)}',
+    )
+    if code == 204 or code == 404:
+        return redirect(INDEX_ROUTE)
+    return _render_index(request, _("Failed to delete publisher alias."), stream_id)
+
+
+@require_POST
+@conditional_login_required
 def delete_stream(request, stream_id):
     code, _payload = call_api('DELETE', f'{API_STREAMS_ENDPOINT}/{int(stream_id)}')
     if code == 403:
@@ -362,18 +533,16 @@ def delete_stream(request, stream_id):
 
 @require_POST
 @conditional_login_required
-def delete_player(request, stream_id, player_key):
-    if not _is_server_key(player_key):
+def delete_player(request, stream_id, player_key=None):
+    if player_key is None:
+        player_key = request.POST.get("player_key")
+    if not _is_server_player_key(player_key):
         return HttpResponseBadRequest(_("Invalid player key"))
 
-    stream = _fetch_stream(stream_id)
-    if stream is None:
-        return HttpResponse(_("Failed to delete player."), status=502)
-    keys = _player_keys(stream)
-    if player_key not in keys:
-        return redirect(INDEX_ROUTE)
-    keys.remove(player_key)
-    if not _ok(_set_player_keys(stream_id, keys)):
+    code, _payload = call_api(
+        'DELETE', _player_api_endpoint(stream_id, player_key)
+    )
+    if not (_ok(code) or code == 404):
         return HttpResponse(_("Failed to delete player."), status=502)
     return redirect(INDEX_ROUTE)
 
