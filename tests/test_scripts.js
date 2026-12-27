@@ -2,6 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert');
+const fs = require('node:fs');
 const path = require('node:path');
 
 const scriptPath = path.join(__dirname, '..', 'static', 'js', 'scripts.js');
@@ -258,6 +259,21 @@ test('renderStats shows unknown stats.v1 values as a dash, not as zero', () => {
     assert.match(html, /2000 ms/);
     assert.doesNotMatch(html, /null/);
     assert.doesNotMatch(html, /SRTLA/);
+});
+
+test('alias browser pattern is valid under the RegExp v flag', () => {
+    const html = fs.readFileSync(
+        path.join(__dirname, '..', 'templates', 'index.html'), 'utf8'
+    );
+    const match = html.match(/name="alias"[^>]*pattern="([^"]+)"/);
+    assert.ok(match, 'alias pattern is present');
+
+    const regex = new RegExp(`^(?:${match[1]})$`, 'v');
+    assert.ok(regex.test('group/' + 'x'.repeat(201)));
+    assert.ok(regex.test('domain.example/feed_1'));
+    assert.ok(!regex.test('single-token'));
+    assert.ok(!regex.test('group//feed'));
+    assert.ok(!regex.test('group/./feed'));
 });
 
 test('renderStats counts SRTLA links and escapes the server state', () => {
