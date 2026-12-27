@@ -507,12 +507,12 @@ def _new_stream_payload(post):
 
 def _render_create_stream(request, error=None, data=None, capability=None):
     alias_text = request.POST.get("publisher_aliases", "") if request.method == "POST" else ""
-    if capability is None:
-        capability = (
-            _legacy_alias_capability()
-            if request.method != "POST" or alias_text
-            else (False, False)
-        )
+    if capability is None and (request.method != "POST" or alias_text):
+        capability = _legacy_alias_capability()
+    elif capability is None:
+        # A submitted but empty field was on the form, so keep it there.
+        shown = "publisher_aliases" in request.POST
+        capability = (shown, shown)
     supported, enabled = capability
     return render(request, CREATE_STREAM_TEMPLATE, {
         'error': error,
