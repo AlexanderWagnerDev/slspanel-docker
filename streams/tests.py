@@ -675,6 +675,18 @@ class InputValidationTests(TestCase):
         self.assertNotIn("internal detail", str(payload))
         self.assertIn("SLS API request failed", "\n".join(logs.output))
 
+    def test_call_api_does_not_log_player_keys(self):
+        endpoint = views._player_api_endpoint(7, "srt-handy/play_secret")
+        error = requests.ConnectionError(f"Max retries exceeded with url: {endpoint} (refused)")
+        with self.assertLogs("streams.views", level="WARNING") as logs:
+            with patch("streams.views.requests.delete", side_effect=error):
+                views.call_api("DELETE", endpoint)
+
+        output = "\n".join(logs.output)
+        self.assertNotIn("play_secret", output)
+        self.assertIn("DELETE /api/v1/streams/7/players/<key>", output)
+        self.assertIn("(refused)", output)
+
     def test_call_api_treats_a_non_json_body_as_a_failure(self):
         response = Mock(status_code=200, content=b"<html>")
         response.json.side_effect = ValueError("not json")
@@ -1221,7 +1233,7 @@ class LegacyStatsCompatibilityTests(TestCase):
         self.assertContains(response, "https://stats.example:8080/stats/play")
         self.assertContains(response, "https://stats.example:8080/stats/play?legacy=1")
         self.assertContains(response, "https://stats.example:8080/stats/srt-handy/play_123456")
-        self.assertNotContains(response, "https://stats.example:8080/stats/srt-handy/play_123456?legacy=1".replace("?", "&amp;"))
+        self.assertContains(response, "https://stats.example:8080/stats/srt-handy/play_123456?legacy=1")
         self.assertContains(response, "Legacy SLS 1.5.2 Stats URL")
         self.assertContains(response, "Legacy SLS Stats URL (legacy=1)")
         self.assertNotContains(response, "https://stats.example:8080/stats/pub")
