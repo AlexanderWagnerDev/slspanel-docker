@@ -21,6 +21,7 @@ logger = logging.getLogger(__name__)
 API_STREAMS_ENDPOINT = '/api/v1/streams'
 API_STATS_ENDPOINT = '/api/v1/stats'
 API_SERVER_ENDPOINT = '/api/v1/server'
+API_PUBLISHER_ALIASES_ENDPOINT = '/api/v1/publisher-aliases'
 INDEX_ROUTE = 'streams:index'
 LOGIN_ROUTE = 'streams:login'
 CREATE_STREAM_TEMPLATE = 'create_stream.html'
@@ -173,38 +174,98 @@ def _fetch_stream(stream_id):
     return res
 
 
-def _legacy_alias_capability():
+def _server_capabilities():
+    """Read both restart-level capability groups with one server request."""
     code, res = call_api('GET', API_SERVER_ENDPOINT)
+    aliases_supported = False
+    aliases_enabled = False
+    legacy_stats_mode = 'disabled'
     if not _ok(code) or not isinstance(res, dict):
-        return False, False
+        return aliases_supported, aliases_enabled, legacy_stats_mode
     capabilities = res.get("capabilities")
     if not isinstance(capabilities, dict):
-        return False, False
+        return aliases_supported, aliases_enabled, legacy_stats_mode
     capability = capabilities.get("legacy_publisher_aliases")
-    if not isinstance(capability, dict):
-        return False, False
-    if type(capability.get("supported")) is not bool or type(capability.get("enabled")) is not bool:
-        return False, False
-    supported = capability["supported"]
-    enabled = supported and capability["enabled"]
+    if (
+        isinstance(capability, dict)
+        and type(capability.get("supported")) is bool
+        and type(capability.get("enabled")) is bool
+    ):
+        aliases_supported = capability["supported"]
+        aliases_enabled = aliases_supported and capability["enabled"]
+    legacy = capabilities.get("legacy_stats")
+    if (
+        isinstance(legacy, dict)
+        and legacy.get("supported") is True
+        and legacy.get("enabled") is True
+        and legacy.get("mode") in ('openirl_1_5', 'openirl_1_0')
+    ):
+        legacy_stats_mode = legacy["mode"]
+    return aliases_supported, aliases_enabled, legacy_stats_mode
+
+
+def _legacy_alias_capability():
+    supported, enabled, _mode = _server_capabilities()
     return supported, enabled
 
 
-def _fetch_publisher_aliases(stream_id):
-    code, res = call_api(
-        'GET', f'{API_STREAMS_ENDPOINT}/{int(stream_id)}/publisher-aliases'
-    )
+def _legacy_stats_mode():
+    _supported, _enabled, mode = _server_capabilities()
+    return mode
+
+
+def _fetch_all_publisher_aliases():
+    """Fetch every active stream's aliases in one shared API request."""
+    code, res = call_api('GET', API_PUBLISHER_ALIASES_ENDPOINT)
     if not _ok(code) or not isinstance(res, list):
         return None
-    return [
-        {
+    grouped = {}
+    for alias in res:
+        if not isinstance(alias, dict) or type(alias.get("id")) is not int:
+            continue
+        stream_id = alias.get("stream_id")
+        if type(stream_id) is not int:
+            continue
+        grouped.setdefault(stream_id, []).append({
             "id": alias["id"],
             "alias_hint": alias.get("alias_hint") or "",
             "created_at": alias.get("created_at") or "",
-        }
-        for alias in res
-        if isinstance(alias, dict) and type(alias.get("id")) is int
-    ]
+        })
+    return grouped
+
+
+def _legacy_stats_path(value):
+    # Slashes stay literal in legacy paths; percent-encoded slashes are rejected
+    # by the backend legacy routes.
+    return quote(value, safe='/-._~+:')
+
+
+def _legacy_stats_urls(publisher_key, player_keys, mode, base=None):
+    if mode not in ('openirl_1_5', 'openirl_1_0'):
+        return []
+    base = base or _stats_base_url()
+    if mode == 'openirl_1_5':
+        ids = [key for key in player_keys if isinstance(key, str) and key]
+        if not ids and publisher_key:
+            ids = [publisher_key]
+        urls = []
+        for player_id in ids:
+            url = f"{base}/{_legacy_stats_path(player_id)}"
+            urls.append({
+                'label': _("Legacy OpenIRL 1.5.2 Stats URL"),
+                'url': url,
+            })
+            urls.append({
+                'label': _("Legacy SLS Stats URL (legacy=1)"),
+                'url': f"{url}?legacy=1",
+            })
+        return urls
+    if publisher_key:
+        return [{
+            'label': _("Legacy OpenIRL 1.0.1 Stats URL"),
+            'url': f"{base}/{_legacy_stats_path(publisher_key)}",
+        }]
+    return []
 
 
 def _player_keys(stream):
@@ -247,9 +308,10 @@ def _player_api_endpoint(stream_id, player_key):
     return f'{API_STREAMS_ENDPOINT}/{int(stream_id)}/players/{encoded_key}'
 
 
-def _render_stats_key(request, stream_id, publisher_key, stats_key, created):
+def _render_stats_key(request, stream_id, publisher_key, stats_key, created, player_keys=None):
     base = _stats_base_url()
     stats_url = f"{base}?key={quote(stats_key, safe='')}"
+    legacy_stats_mode = _legacy_stats_mode()
     return render(request, STATS_KEY_TEMPLATE, {
         'created': created,
         'stream_id': stream_id,
@@ -258,6 +320,10 @@ def _render_stats_key(request, stream_id, publisher_key, stats_key, created):
         'stats_url': stats_url,
         'stats_url_sls': f"{stats_url}&slsstats",
         'stats_url_openirl': f"{stats_url}&openirlstats",
+        'legacy_stats_mode': legacy_stats_mode,
+        'legacy_stats_urls': _legacy_stats_urls(
+            publisher_key, player_keys or [], legacy_stats_mode, base
+        ),
     })
 
 
@@ -285,15 +351,22 @@ def logout_view(request):
 def _render_index(request, alias_error=None, alias_error_stream_id=None):
     entries = _fetch_streams()
     api_error = entries is None
-    aliases_supported, aliases_enabled = _legacy_alias_capability()
+    aliases_supported, aliases_enabled, legacy_stats_mode = _server_capabilities()
     streams = [_stream_view(entry) for entry in entries or []]
+    base_url = _stats_base_url()
+    aliases_by_stream = None
+    if aliases_enabled:
+        aliases_by_stream = _fetch_all_publisher_aliases()
 
     for s in streams:
         s["main_player"] = s["player"][0]["key"] if s["player"] else None
         if aliases_enabled:
-            aliases = _fetch_publisher_aliases(s["id"])
+            aliases = None if aliases_by_stream is None else aliases_by_stream.get(s["id"], [])
             s["publisher_aliases"] = aliases or []
             s["publisher_aliases_error"] = aliases is None
+        s["legacy_stats_urls"] = _legacy_stats_urls(
+            s["publisher"], [p["key"] for p in s["player"]], legacy_stats_mode, base_url
+        )
 
     context = {
         'streams': streams,
@@ -301,13 +374,14 @@ def _render_index(request, alias_error=None, alias_error_stream_id=None):
         'legacy_aliases_supported': aliases_supported,
         'legacy_aliases_enabled': aliases_enabled,
         'legacy_aliases_disabled_status': _(PUBLISHER_ALIASES_DISABLED_STATUS),
+        'legacy_stats_mode': legacy_stats_mode,
         'alias_error': alias_error,
         'alias_error_stream_id': alias_error_stream_id,
         'srt_publish_port': settings.SRT_PUBLISH_PORT,
         'srt_player_port': settings.SRT_PLAYER_PORT,
         'srtla_publish_port': settings.SRTLA_PUBLISH_PORT,
         'sls_domain_ip': settings.SLS_DOMAIN_IP,
-        'stats_base_url': _stats_base_url(),
+        'stats_base_url': base_url,
     }
     return render(request, 'index.html', context)
 
@@ -449,6 +523,7 @@ def create_stream(request):
             payload.get("publisher_key") or data["publisher_key"],
             payload["stats_key"],
             created=True,
+            player_keys=data.get("player_keys") or payload.get("player_keys") or [],
         )
     if _ok(code):
         return redirect(INDEX_ROUTE)
@@ -578,5 +653,10 @@ def rotate_stats_key(request, stream_id):
         return HttpResponse(_("Failed to create a new stats key."), status=502)
     stream = _fetch_stream(stream_id) or {}
     return _render_stats_key(
-        request, stream_id, stream.get("publisher_key", ""), payload["stats_key"], created=False
+        request,
+        stream_id,
+        stream.get("publisher_key", ""),
+        payload["stats_key"],
+        created=False,
+        player_keys=_player_keys(stream),
     )
